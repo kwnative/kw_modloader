@@ -4,7 +4,7 @@ version = 1
 # Third-party notices and licenses retain their original terms.
 [[annotations]]
 path = [".clang-format", ".gitignore", "Makefile", "README.md", "LICENSING.md", "CONTRIBUTING.md", "REUSE.toml", "THIRD_PARTY_NOTICES.md",
-        "src/**", "include/**", "mk/**", "tests/**", "tools/**", "config/**", "examples/**", "docs/**", "plugin_example/**",
+        "src/**", "include/**", "mk/**", "tests/**", "tools/**", "config/**", "examples/**", "docs/**", "plugin_example/**", "packaging/**", ".github/**",
         "notices/GAME_EXCEPTION.txt", "notices/PLUGIN_EXCEPTION.txt"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 N.Leiten"
@@ -22,3 +22,9 @@ path = ["notices/fps_reference.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2004 Sam Hocevar"
 SPDX-License-Identifier = "WTFPL"
+
+[[annotations]]
+path = ["notices/nsis.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = ["1999-2026 NSIS Contributors", "1999-2001 Simon Tatham and James Aylett"]
+SPDX-License-Identifier = "Zlib AND MIT"

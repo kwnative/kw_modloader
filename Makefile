@@ -9,7 +9,38 @@ HOST_CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror
 HOST_TOOL_LDFLAGS ?= $(if $(filter Windows_NT,$(OS)),-static,) -static-libgcc -static-libstdc++
 STAGE_TOOL_TARGET := $(OUT_DIR)/host/kw_stage_bundle$(KWMOD_HOST_EXE_SUFFIX)
 STAGE_TEST_TARGET := $(OUT_DIR)/tests/test_stage_bundle$(KWMOD_HOST_EXE_SUFFIX)
-STAGE_TOOL_SOURCES := $(REPO_ROOT)/tools/stage_bundle.cpp $(REPO_ROOT)/tools/bundle_stage.hpp $(REPO_ROOT)/tools/bundle_format.hpp
+STAGE_TOOL_SOURCES := $(REPO_ROOT)/tools/stage_bundle.cpp $(REPO_ROOT)/tools/bundle_stage.hpp $(REPO_ROOT)/tools/bundle_format.hpp $(REPO_ROOT)/tools/bundle_inventory.hpp
+INSTALL_SOURCES := $(REPO_ROOT)/src/installer/install_core.cpp $(REPO_ROOT)/tools/stage_bundle.cpp
+INSTALL_HEADERS := $(REPO_ROOT)/src/installer/install_core.hpp $(STAGE_TOOL_SOURCES) $(REPO_ROOT)/Makefile
+INSTALL_CLI_SOURCES := $(INSTALL_SOURCES) $(REPO_ROOT)/src/installer/install_platform.cpp $(REPO_ROOT)/src/installer/install_main.cpp
+INSTALL_WINDOWS_API_FLAGS ?= -D_WIN32_WINNT=0x0601 -DWINVER=0x0601
+.PHONY: test-installer installer-tools
+.PHONY: test-installer-artifacts
+test-installer-artifacts:
+	bash "$(REPO_ROOT)/tests/test_installer_artifacts.sh"
+installer-tools: $(OUT_DIR)/installer/kw_install.exe $(OUT_DIR)/host/kw_install
+.PHONY: installer-windows-test
+installer-windows-test: $(OUT_DIR)/tests/test_installer.exe $(OUT_DIR)/tests/installer_acceptance.exe
+$(OUT_DIR)/tests/installer_acceptance.exe: $(INSTALL_SOURCES) $(INSTALL_HEADERS) $(REPO_ROOT)/tests/installer_acceptance_win.cpp
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CXX) $(CPPFLAGS) $(CXXFLAGS) $(INSTALL_WINDOWS_API_FLAGS) -DKWMOD_STAGE_NO_MAIN -municode $(EXE_FLAGS) -Wl,--strip-all \
+	    $(INSTALL_SOURCES) "$(REPO_ROOT)/tests/installer_acceptance_win.cpp" -ladvapi32 -o "$@"
+$(OUT_DIR)/tests/test_installer.exe: $(INSTALL_SOURCES) $(INSTALL_HEADERS) $(REPO_ROOT)/tests/test_installer.cpp
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CXX) $(CPPFLAGS) $(CXXFLAGS) $(INSTALL_WINDOWS_API_FLAGS) -DKWMOD_STAGE_NO_MAIN -DKWMOD_INSTALL_TESTING $(EXE_FLAGS) -Wl,--strip-all \
+	    $(INSTALL_SOURCES) "$(REPO_ROOT)/tests/test_installer.cpp" -o "$@"
+$(OUT_DIR)/installer/kw_install.exe: $(INSTALL_CLI_SOURCES) $(INSTALL_HEADERS) $(REPO_ROOT)/src/installer/install_platform.hpp
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CXX) $(CPPFLAGS) $(CXXFLAGS) $(INSTALL_WINDOWS_API_FLAGS) -DKWMOD_STAGE_NO_MAIN -municode $(EXE_FLAGS) -Wl,--strip-all $(INSTALL_CLI_SOURCES) -ladvapi32 -o "$@"
+$(OUT_DIR)/host/kw_install: $(INSTALL_CLI_SOURCES) $(INSTALL_HEADERS) $(REPO_ROOT)/src/installer/install_platform.hpp
+	@mkdir -p "$(@D)"
+	$(HOST_CXX) $(CPPFLAGS) $(HOST_CXXFLAGS) $(HOST_TOOL_LDFLAGS) -DKWMOD_STAGE_NO_MAIN $(INSTALL_CLI_SOURCES) -o "$@"
+test-installer: $(OUT_DIR)/tests/test_installer
+	"$<"
+$(OUT_DIR)/tests/test_installer: $(INSTALL_SOURCES) $(INSTALL_HEADERS) $(REPO_ROOT)/tests/test_installer.cpp
+	@mkdir -p "$(@D)"
+	$(HOST_CXX) $(HOST_CXXFLAGS) -DKWMOD_STAGE_NO_MAIN -DKWMOD_INSTALL_TESTING \
+	    $(INSTALL_SOURCES) "$(REPO_ROOT)/tests/test_installer.cpp" -o "$@"
 .DEFAULT_GOAL := all
 .PHONY: test-selection-batches
 test-selection-batches:
@@ -106,3 +137,21 @@ BUNDLE_FILES := $(BIN_DIR)/dinput8.dll=dinput8.dll \
     $(BIN_DIR)/kw_engine.dll=kw_engine.dll \
     $(REPO_ROOT)/docs/BUNDLES.md=README-bundle.md
 include $(KWMOD_SDK_ROOT)/mk/bundle.mk
+
+VERSION ?= dev-$(shell git -C "$(REPO_ROOT)" rev-parse --short=12 HEAD)
+BUILD_TIMESTAMP ?= $(shell date -u +%Y%m%d%H%M)
+DIST_DIR ?= $(REPO_ROOT)/dist
+SETUP_EXE ?= $(OUT_DIR)/installer/kw-modloader-setup.exe
+.PHONY: installer artifacts
+installer: bundle installer-tools
+	@set -e; work=$$(mktemp -d "$(OUT_DIR)/installer/.setup.XXXXXXXX"); \
+	trap 'rm -rf -- "$$work"' EXIT; \
+	KWMOD_INSTALL_HELPER="$(OUT_DIR)/installer/kw_install.exe" KWMOD_INSTALL_VERIFIER="$(OUT_DIR)/host/kw_install" \
+	    bash "$(REPO_ROOT)/tools/build_installer.sh" kw-modloader "$(VERSION)" "$(BUNDLE_DIR)" "$$work/kw-modloader-setup.exe"; \
+	mkdir -p "$(dir $(SETUP_EXE))"; mv -- "$$work/kw-modloader-setup.exe" "$(SETUP_EXE)"; \
+	mv -- "$$work/kw-modloader-setup.exe.installer-info" "$(SETUP_EXE).installer-info"
+artifacts:
+	bash "$(REPO_ROOT)/tools/release.sh" verify
+	$(MAKE) -C "$(REPO_ROOT)" installer VERSION="$(VERSION)"
+	KWMOD_INSTALL_VERIFIER="$(OUT_DIR)/host/kw_install" bash "$(REPO_ROOT)/tools/release.sh" \
+	    package "$(VERSION)" "$(BUILD_TIMESTAMP)" "$(BUNDLE_DIR)" "$(SETUP_EXE)" "$(DIST_DIR)"

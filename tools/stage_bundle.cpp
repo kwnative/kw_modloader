@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-KW-Modloader
  */
 #include "bundle_stage.hpp"
+#include "bundle_inventory.hpp"
 #include "bundle_format.hpp"
 #include <algorithm>
 #include <chrono>
@@ -47,7 +48,7 @@ std::string sha256(const fs::path &file)
     require(input.eof() && !input.bad(), "file hash read failed: " + file.u8string());
     return hash.finish();
 }
-static std::string key(const std::string &name)
+std::string path_key(const std::string &name)
 {
     if (name.empty())
         return {};
@@ -76,9 +77,9 @@ static std::string key(const std::string &name)
     return result;
 #endif
 }
-static std::string relative_name(const std::string &value)
+std::string relative_name(const std::string &value)
 {
-    require(!value.empty() && value.front() != '/' && value.back() != '/' && key(value.substr(0, value.find('/'))) != key(inventory_name),
+    require(!value.empty() && value.front() != '/' && value.back() != '/' && path_key(value.substr(0, value.find('/'))) != path_key(inventory_name),
             "invalid bundle destination: " + value);
     size_t begin = 0;
     while (begin < value.size()) {
@@ -90,7 +91,7 @@ static std::string relative_name(const std::string &value)
         auto basename = part.substr(0, part.find('.'));
         while (!basename.empty() && (basename.back() == ' ' || basename.back() == '.'))
             basename.pop_back();
-        const auto device = key(basename);
+        const auto device = path_key(basename);
         const auto points = decode_utf8(device);
         const bool numbered =
             device.size() == 4 && (device.compare(0, 3, "COM") == 0 || device.compare(0, 3, "LPT") == 0) && device[3] >= '0' && device[3] <= '9';
@@ -105,15 +106,7 @@ static std::string relative_name(const std::string &value)
     }
     return value;
 }
-struct Record {
-    std::string name, hash;
-    uint64_t size = 0;
-};
-struct Inventory {
-    std::string component;
-    std::vector<Record> records;
-};
-static Inventory inventory(const fs::path &root)
+Inventory inventory(const fs::path &root)
 {
     const auto metadata = root / inventory_name;
     require(!fs::is_symlink(fs::symlink_status(metadata)) && fs::is_regular_file(metadata), "not an owned bundle directory: " + root.u8string());
@@ -127,7 +120,7 @@ static Inventory inventory(const fs::path &root)
     for (const auto &file : json.at("files").array) {
         Record record{relative_name(file.at("path").string()), file.at("sha256").string(), file.at("size").integer()};
         require(record.hash.size() == 64 && record.hash.find_first_not_of("0123456789abcdef") == std::string::npos, "invalid inventory digest");
-        require(names.emplace(key(record.name), result.records.size()).second, "duplicate inventory path: " + record.name);
+        require(names.emplace(path_key(record.name), result.records.size()).second, "duplicate inventory path: " + record.name);
         result.records.push_back(std::move(record));
     }
     std::set<std::string> found;
@@ -139,7 +132,7 @@ static Inventory inventory(const fs::path &root)
         if (file.path() == metadata)
             continue;
         const auto name = file.path().lexically_relative(root).generic_u8string();
-        const auto match = names.find(key(name));
+        const auto match = names.find(path_key(name));
         require(match != names.end(), "unowned file inside bundle: " + name);
         const auto &record = result.records.at(match->second);
         require(record.name == name && record.size == file.file_size() && record.hash == sha256(file.path()), "edited bundle file: " + name);
@@ -155,7 +148,7 @@ static bool within(const fs::path &path, const fs::path &root)
         if (a == path.end())
             return false;
 #ifdef _WIN32
-        else if (key(a->u8string()) != key(b->u8string()))
+        else if (path_key(a->u8string()) != path_key(b->u8string()))
             return false;
 #else
         else if (*a != *b)
@@ -163,7 +156,7 @@ static bool within(const fs::path &path, const fs::path &root)
 #endif
     return true;
 }
-static std::string manifest(const Inventory &info)
+std::string manifest(const Inventory &info)
 {
     std::ostringstream out;
     out << "{\n  \"component\": " << quote(info.component) << ",\n  \"files\": [\n";
@@ -256,7 +249,7 @@ void stage(const std::vector<std::string> &arguments)
         const auto name = relative_name(destination);
         const auto resolved = fs::canonical(source);
         require(fs::is_regular_file(resolved) && !within(resolved, output), "invalid or overlapping input: " + source.u8string());
-        require(entries.emplace(key(name), Input{resolved, name, expected}).second, "bundle destination collision: " + name);
+        require(entries.emplace(path_key(name), Input{resolved, name, expected}).second, "bundle destination collision: " + name);
     };
     for (const auto &value : files) {
         const auto separator = value.rfind('=');
@@ -276,7 +269,7 @@ void stage(const std::vector<std::string> &arguments)
             require(!entries.count(name.substr(0, end)), "bundle directory/file prefix collision: " + name);
         for (size_t end = input.name.find('/'); end != std::string::npos; end = input.name.find('/', end + 1)) {
             const auto spelling = input.name.substr(0, end);
-            const auto prior = directory_spellings.emplace(key(spelling), spelling);
+            const auto prior = directory_spellings.emplace(path_key(spelling), spelling);
             require(prior.second || prior.first->second == spelling, "bundle directory case alias collision: " + spelling);
         }
     }

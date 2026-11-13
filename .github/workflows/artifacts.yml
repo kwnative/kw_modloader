@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 N.Leiten
+# SPDX-License-Identifier: LicenseRef-KW-Modloader
+name: Build loader installers and releases
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || (github.event.created == true && github.event.deleted == false)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential mingw-w64 nsis zip
+      - name: Test bundle and installer core
+        run: make -j2 test-bundle test-installer test-installer-artifacts
+      - name: Select version and UTC timestamp
+        id: metadata
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; else version="ci-$(git rev-parse --short=12 HEAD)"; fi
+          printf 'version=%s\ntimestamp=%s\n' "$version" "$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+      - name: Build artifacts
+        run: make -j2 artifacts VERSION="${{ steps.metadata.outputs.version }}" BUILD_TIMESTAMP="${{ steps.metadata.outputs.timestamp }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kw-modloader-${{ steps.metadata.outputs.version }}-${{ steps.metadata.outputs.timestamp }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Publish a new tag release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.metadata.outputs.version }}
+        run: bash tools/publish_release.sh "$RELEASE_TAG" dist

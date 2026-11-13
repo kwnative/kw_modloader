@@ -13,6 +13,7 @@ the matching loader runtime installed with the game.
   `i686-w64-mingw32-g++` and `i686-w64-mingw32-ar`.
 
 On Debian/Ubuntu, the package prerequisites are `build-essential mingw-w64`.
+Building executable installers/release archives additionally needs `nsis zip`.
 Other distributions should install equivalent packages. The build uses standard
 shell utilities such as `find`, `cmp` and `mktemp`. Compiler runtimes are linked
 statically; Windows system DLLs remain runtime dependencies.
@@ -102,6 +103,8 @@ WINEDLLOVERRIDES='dinput8=n,b' wine cnc3ep1.exe
 
 That environment setting selects the loader; it is not an installation path.
 No `install` Make target or installation-directory variable currently exists.
+`make installer` creates a Windows setup EXE without installing it. See
+[INSTALLING.md](INSTALLING.md) for managed installation and release artifacts.
 Build and bundle targets do not modify an installed game. See
 [bundle composition](BUNDLES.md) for packaging selected overlays together.
 

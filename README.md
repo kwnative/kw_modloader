@@ -59,6 +59,13 @@ Runtime loading uses `.kwplugin` manifests; configuration uses `.ini` files.
 
 ## Manual installation
 
+End users can use the release setup EXE or the ZIP's `kw-modloader-setup.exe`. See
+[installation and releases](docs/INSTALLING.md) for discovery, upgrades,
+configuration preservation, Wine activation and uninstall. Runtime releases
+contain no SDK headers/import libraries; developers build those from a tagged
+source checkout. `make installer` builds setup; `make artifacts` also prepares
+the runtime ZIP, matching sources, build information and checksums.
+
 Run `make bundle`, close the game, and copy the contents of `build/bundle/` to
 the directory containing `cnc3ep1.dat`, normally `RetailExe/1.2`. Keep
 `dinput8.dll`, `kw_runtime.dll` and `kw_engine.dll` together. Copy each desired
