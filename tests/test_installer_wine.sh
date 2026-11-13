@@ -32,7 +32,12 @@ game_win=$(winepath -w "$game")
 engine_win=$(winepath -w "$engine")
 wine reg add 'HKLM\Software\Electronic Arts\Electronic Arts\Command and Conquer 3 Kanes Wrath' /v InstallPath /t REG_SZ /d "$game_win" /f /reg:32
 wine reg add 'HKCU\Software\Wine\AppDefaults\cnc3ep1.dat\DllOverrides' /v dinput8 /t REG_SZ /d builtin /f
+mkdir "$work/inaccessible-steam"
+steam_win=$(winepath -w "$work/inaccessible-steam")
+chmod 000 "$work/inaccessible-steam"
+wine reg add 'HKCU\Software\Valve\Steam' /v SteamPath /t REG_SZ /d "$steam_win" /f
 wine "$root/build/installer/kw_install.exe" discover --output "$(winepath -w "$work/discovery.ini")"
+chmod 700 "$work/inaccessible-steam"
 iconv -f UTF-16 -t UTF-8 "$work/discovery.ini" > "$work/discovery.txt"
 grep -q 'count=1' "$work/discovery.txt"
 wine "$work/suite-one.exe" /S "/D=$game_win"

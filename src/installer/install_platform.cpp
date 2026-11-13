@@ -77,43 +77,48 @@ std::vector<fs::path> discover()
 #ifdef _WIN32
     for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
         for (REGSAM view : {KEY_WOW64_32KEY, KEY_WOW64_64KEY}) {
-            const auto ea = read(root, L"Software\\Electronic Arts\\Electronic Arts\\Command and Conquer 3 Kanes Wrath", L"InstallPath", view);
-            if (!ea.empty())
-                add(fs::path(ea));
-            const auto steam = read(root, L"Software\\Valve\\Steam", root == HKEY_CURRENT_USER ? L"SteamPath" : L"InstallPath", view);
-            if (steam.empty())
-                continue;
-            std::vector<fs::path> libraries{fs::path(steam)};
-            const auto folders = fs::path(steam) / "steamapps/libraryfolders.vdf";
-            if (fs::is_regular_file(folders) && fs::file_size(folders) < (8U << 20)) {
-                std::ifstream input(folders, std::ios::binary);
-                const std::string text{std::istreambuf_iterator<char>(input), {}};
-                const std::regex path("\\\"path\\\"\\s*\\\"([^\\\"]+)\\\"");
-                for (auto match = std::sregex_iterator(text.begin(), text.end(), path); match != std::sregex_iterator(); ++match) {
-                    auto name = (*match)[1].str();
-                    for (size_t at = 0; (at = name.find("\\\\", at)) != std::string::npos; ++at)
-                        name.replace(at, 2, "\\");
-                    libraries.push_back(fs::u8path(name));
-                }
-            }
-            for (const auto &library : libraries) {
-                const auto apps = library / "steamapps";
-                if (!fs::is_directory(apps))
+            try {
+                const auto ea = read(root, L"Software\\Electronic Arts\\Electronic Arts\\Command and Conquer 3 Kanes Wrath", L"InstallPath", view);
+                if (!ea.empty())
+                    add(fs::path(ea));
+                const auto steam = read(root, L"Software\\Valve\\Steam", root == HKEY_CURRENT_USER ? L"SteamPath" : L"InstallPath", view);
+                if (steam.empty())
                     continue;
-                for (const auto &item : fs::directory_iterator(apps)) {
-                    const auto name = item.path().filename().u8string();
-                    if (name.compare(0, 12, "appmanifest_") || item.path().extension() != ".acf" || !item.is_regular_file() ||
-                        item.file_size() > (8U << 20))
-                        continue;
-                    std::ifstream input(item.path(), std::ios::binary);
+                std::vector<fs::path> libraries{fs::path(steam)};
+                const auto folders = fs::path(steam) / "steamapps/libraryfolders.vdf";
+                if (fs::is_regular_file(folders) && fs::file_size(folders) < (8U << 20)) {
+                    std::ifstream input(folders, std::ios::binary);
                     const std::string text{std::istreambuf_iterator<char>(input), {}};
-                    std::smatch match;
-                    if (std::regex_search(text, match, std::regex("\\\"installdir\\\"\\s*\\\"([^\\\"]+)\\\""))) {
-                        const auto relative = fs::u8path(match[1].str());
-                        if (!relative.empty() && relative == relative.filename() && relative != "." && relative != "..")
-                            add(apps / "common" / relative);
+                    const std::regex path("\\\"path\\\"\\s*\\\"([^\\\"]+)\\\"");
+                    for (auto match = std::sregex_iterator(text.begin(), text.end(), path); match != std::sregex_iterator(); ++match) {
+                        auto name = (*match)[1].str();
+                        for (size_t at = 0; (at = name.find("\\\\", at)) != std::string::npos; ++at)
+                            name.replace(at, 2, "\\");
+                        libraries.push_back(fs::u8path(name));
                     }
                 }
+                for (const auto &library : libraries) {
+                    const auto apps = library / "steamapps";
+                    if (!fs::is_directory(apps))
+                        continue;
+                    for (const auto &item : fs::directory_iterator(apps)) {
+                        const auto name = item.path().filename().u8string();
+                        if (name.compare(0, 12, "appmanifest_") || item.path().extension() != ".acf" || !item.is_regular_file() ||
+                            item.file_size() > (8U << 20))
+                            continue;
+                        std::ifstream input(item.path(), std::ios::binary);
+                        const std::string text{std::istreambuf_iterator<char>(input), {}};
+                        std::smatch match;
+                        if (std::regex_search(text, match, std::regex("\\\"installdir\\\"\\s*\\\"([^\\\"]+)\\\""))) {
+                            const auto relative = fs::u8path(match[1].str());
+                            if (!relative.empty() && relative == relative.filename() && relative != "." && relative != "..")
+                                add(apps / "common" / relative);
+                        }
+                    }
+                }
+            } catch (const std::exception &) {
+                // A stale, inaccessible or malformed launcher registration
+                // must not disable already found games or manual selection.
             }
         }
     }
