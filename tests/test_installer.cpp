@@ -45,6 +45,13 @@ int main()
         image[68] = 0x4c;
         image[69] = 1;
         put(engine / "cnc3ep1.dat", image);
+#ifdef _WIN32
+        fs::rename(engine / "cnc3ep1.dat", engine / "image.tmp");
+        fs::rename(engine / "image.tmp", engine / "CNC3EP1.DAT");
+        require(kwmod_install::engine_directory(game) == fs::canonical(engine), "Windows engine filename case alias failed");
+        fs::rename(engine / "CNC3EP1.DAT", engine / "image.tmp");
+        fs::rename(engine / "image.tmp", engine / "cnc3ep1.dat");
+#endif
         put(source / "loader", "loader-v1");
         put(source / "config", "setting=1\n");
         put(source / "plugin", "plugin-v1");

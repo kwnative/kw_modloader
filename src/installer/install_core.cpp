@@ -66,11 +66,17 @@ static fs::path safe(const fs::path &engine, const std::string &name, bool inter
     fs::path cursor = engine;
     for (const auto &part : relative) {
         require(!reparse(cursor), "reparse point in installation path");
+        fs::path existing;
         if (fs::is_directory(cursor))
             for (const auto &child : fs::directory_iterator(cursor))
-                if (path_key(child.path().filename().u8string()) == path_key(part.u8string()))
+                if (path_key(child.path().filename().u8string()) == path_key(part.u8string())) {
+                    require(existing.empty(), "ambiguous case-colliding installation filenames");
+#ifndef _WIN32
                     require(child.path().filename().u8string() == part.u8string(), "case-colliding installation filename");
-        cursor /= part;
+#endif
+                    existing = child.path();
+                }
+        cursor = existing.empty() ? cursor / part : existing;
     }
     require(!reparse(cursor), "reparse point at installation destination");
     return cursor;
