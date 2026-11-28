@@ -32,7 +32,7 @@ Custom `.ini` and `.kwplugin` files are preserved. New defaults are written as
 `.defaults` siblings when existing settings have been edited. Compare/merge any
 new options yourself. Unowned or edited binaries are not silently replaced.
 Before migrating a different manual installation, back up and remove its known
-KWNative files; setup deliberately refuses an unrecognized `dinput8.dll` rather
+KWNative files; setup deliberately refuses an unrecognized `winmm.dll` rather
 than guessing whether it is another loader. Unrelated plugins/files are kept.
 Identical pre-existing manual files remain unowned and are left by uninstall.
 
@@ -48,7 +48,7 @@ Run the Windows installer in the same prefix used by the game:
 WINEPREFIX=/path/to/prefix wine kw-modloader-setup.exe
 ```
 
-Under Wine setup can enable `dinput8` native-first loading for `cnc3ep1.dat`.
+Under Wine setup can enable `winmm` native-first loading for `cnc3ep1.dat`.
 This is scoped to that application name in the selected prefix, so copies using
 the same executable name in one prefix share the setting. Its previous value
 is recorded, with ownership shared across installed game directories. It is

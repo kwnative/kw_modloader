@@ -1,0 +1,8 @@
+/* SPDX-FileCopyrightText: 2026 N.Leiten
+ * SPDX-License-Identifier: LicenseRef-KW-Modloader
+ */
+LIBRARY winmm
+EXPORTS
+#define KW_WINMM_NAME(index, name, lookup) name=kw_winmm_proxy_##name
+#define KW_WINMM_ORDINAL(index, number) kw_winmm_ordinal##number=kw_winmm_proxy_ordinal##number @number NONAME
+#include "winmm_exports.inc"

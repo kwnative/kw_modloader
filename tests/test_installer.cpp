@@ -57,7 +57,7 @@ int main()
         put(source / "plugin", "plugin-v1");
         const auto stage = [&](bool plugin) {
             std::vector<std::string> arguments{"--output", payload.u8string(), "--component",
-                                               "fixture",  "--file",           (source / "loader").u8string() + "=dinput8.dll"};
+                                               "fixture",  "--file",           (source / "loader").u8string() + "=winmm.dll"};
             arguments.insert(arguments.end(), {"--file", (source / "loader").u8string() + "=kw_runtime.dll", "--file",
                                                (source / "loader").u8string() + "=kw_engine.dll"});
             if (plugin) {
@@ -69,12 +69,28 @@ int main()
         stage(true);
         require(kwmod_install::engine_directory(game) == fs::canonical(engine), "game root resolution failed");
         kwmod_install::install(payload, game, "kw-suite", "v1");
-        require(get(engine / "dinput8.dll") == "loader-v1", "fresh install failed");
+        require(get(engine / "winmm.dll") == "loader-v1", "fresh install failed");
+        // A prior installer owned this same loader under the old filename.
+        // Upgrade retires that exact owned file; foreign proxies remain free.
+        fs::rename(engine / "winmm.dll", engine / "dinput8.dll");
+        auto legacy_receipt = get(engine / ".kw-install/receipt.json");
+        const auto legacy_name = legacy_receipt.find("winmm.dll");
+        require(legacy_name != std::string::npos, "legacy migration fixture missing entry");
+        legacy_receipt.replace(legacy_name, std::string("winmm.dll").size(), "dinput8.dll");
+        put(engine / ".kw-install/receipt.json", legacy_receipt);
+        kwmod_install::install(payload, game, "kw-suite", "v1-winmm");
+        require(!fs::exists(engine / "dinput8.dll") && get(engine / "winmm.dll") == "loader-v1", "owned legacy proxy not migrated");
+        put(engine / "dinput8.dll", "another-project");
+        put(engine / "dsound.dll", "Tacitus-marker");
+        put(engine / "d3d9.dll", "DXVK-marker");
+        kwmod_install::install(payload, game, "kw-suite", "v1-winmm");
+        require(get(engine / "dinput8.dll") == "another-project" && get(engine / "dsound.dll") == "Tacitus-marker" &&
+                    get(engine / "d3d9.dll") == "DXVK-marker", "unrelated proxies changed during migration");
         const auto original = get(engine / ".kw-install/receipt.json");
         kwmod_install::install(payload, game, "kw-suite", "v1");
         require(get(engine / ".kw-install/receipt.json") != original, "receipt generation must distinguish a repeat transaction");
         const auto before_repair = get(engine / ".kw-install/receipt.json");
-        fs::remove(engine / "dinput8.dll");
+        fs::remove(engine / "winmm.dll");
         kwmod_install::test_interrupt_after = 0;
         try {
             kwmod_install::install(payload, game, "kw-suite", "v1");
@@ -82,7 +98,7 @@ int main()
         }
         kwmod_install::test_interrupt_after = -1;
         kwmod_install::recover(game);
-        require(!fs::exists(engine / "dinput8.dll") && get(engine / ".kw-install/receipt.json") == before_repair,
+        require(!fs::exists(engine / "winmm.dll") && get(engine / ".kw-install/receipt.json") == before_repair,
                 "same-payload repair was incorrectly treated as committed");
         kwmod_install::install(payload, game, "kw-suite", "v1");
         put(engine / "plugins/test.ini", "setting=custom\n");
@@ -103,7 +119,7 @@ int main()
         kwmod_install::test_interrupt_after = -1;
         require(fs::exists(engine / ".kw-install/transaction/journal.json"), "interruption fixture did not leave a journal");
         kwmod_install::recover(game);
-        require(get(engine / "dinput8.dll") == "loader-v2" && get(engine / ".kw-install/receipt.json") == before, "rollback failed");
+        require(get(engine / "winmm.dll") == "loader-v2" && get(engine / ".kw-install/receipt.json") == before, "rollback failed");
         // Process death after receipt publication is a committed operation.
         const auto action_count = kwmod_install::plan_install(payload, game, "kw-suite", "v3").changes.size();
         kwmod_install::test_interrupt_after = int(action_count);
@@ -113,29 +129,29 @@ int main()
         }
         kwmod_install::test_interrupt_after = -1;
         kwmod_install::recover(game);
-        require(get(engine / "dinput8.dll") == "loader-v3", "committed recovery incorrectly rolled back");
+        require(get(engine / "winmm.dll") == "loader-v3", "committed recovery incorrectly rolled back");
         stage(false);
         kwmod_install::install(payload, game, "kw-modloader", "v3");
         kwmod_install::uninstall(game, "kw-suite");
-        require(fs::exists(engine / "dinput8.dll") && !fs::exists(engine / "plugins/test.dll") && fs::exists(engine / "plugins/test.ini"),
+        require(fs::exists(engine / "winmm.dll") && !fs::exists(engine / "plugins/test.dll") && fs::exists(engine / "plugins/test.ini"),
                 "shared loader ownership failed");
         kwmod_install::uninstall(game, "kw-modloader");
-        require(!fs::exists(engine / "dinput8.dll") && get(engine / "cnc3ep1.dat") == image, "uninstall changed game data");
-        put(engine / "dinput8.dll", "foreign-loader");
+        require(!fs::exists(engine / "winmm.dll") && get(engine / "cnc3ep1.dat") == image, "uninstall changed game data");
+        put(engine / "winmm.dll", "foreign-loader");
         rejects([&] { kwmod_install::install(payload, game, "kw-modloader", "v3"); });
-        require(get(engine / "dinput8.dll") == "foreign-loader", "foreign DLL overwritten");
-        fs::remove(engine / "dinput8.dll");
+        require(get(engine / "winmm.dll") == "foreign-loader", "foreign DLL overwritten");
+        fs::remove(engine / "winmm.dll");
         // A manual identical install remains unowned even after setup succeeds.
-        put(engine / "dinput8.dll", "loader-v3");
+        put(engine / "winmm.dll", "loader-v3");
         kwmod_install::install(payload, game, "kw-modloader", "v3");
         kwmod_install::uninstall(game, "kw-modloader");
-        require(fs::exists(engine / "dinput8.dll"), "manual identical installation was removed");
+        require(fs::exists(engine / "winmm.dll"), "manual identical installation was removed");
         rejects([&] { kwmod_install::engine_directory(source); });
         rejects([&] { kwmod_install::plan_install(payload, game, "unrecognized", "v1"); });
-        fs::remove(engine / "dinput8.dll");
-        put(payload / "dinput8.dll", "tampered");
+        fs::remove(engine / "winmm.dll");
+        put(payload / "winmm.dll", "tampered");
         rejects([&] { kwmod_install::plan_install(payload, game, "kw-suite", "v1"); });
-        put(payload / "dinput8.dll", "loader-v3");
+        put(payload / "winmm.dll", "loader-v3");
 #ifndef _WIN32
         stage(true);
         fs::rename(engine / "plugins", root / "saved-plugins");

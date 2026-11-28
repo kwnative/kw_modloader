@@ -18,7 +18,7 @@ git -C "$fixture" commit -qm Fixture
 printf '#!/bin/sh\nexit 0\n' > "$fixture/build/host/kw_install"
 chmod +x "$fixture/build/host/kw_install"
 printf 'MZ fixture\n' > "$fixture/build/setup.exe"
-printf 'runtime\n' > "$fixture/build/payload/dinput8.dll"
+printf 'runtime\n' > "$fixture/build/payload/winmm.dll"
 printf '{}\n' > "$fixture/build/payload/bundle-manifest.json"
 {
     printf 'format=kw-installer-build-v1\nproduct=kw-modloader\nversion=v0.1.0-test\n'
@@ -41,7 +41,7 @@ name=kw-modloader-v0.1.0-test-202611131600
 (cd "$fixture/dist" && sha256sum -c "$name-SHA256SUMS")
 unzip -p "$fixture/dist/$name-windows-x86.zip" kw-modloader-setup.exe | cmp - "$fixture/dist/$name-setup.exe"
 unzip -Z1 "$fixture/dist/$name-windows-x86.zip" > "$scratch/list"
-grep -qx runtime/dinput8.dll "$scratch/list"
+grep -qx runtime/winmm.dll "$scratch/list"
 ! grep -Eq '^runtime/(include|lib)/|\.a$' "$scratch/list"
 reject run
 cat > "$scratch/bin/gh" <<'EOF'

@@ -44,7 +44,7 @@ one output root). `sdk-build` builds missing/stale shared artifacts from the
 selected SDK checkout. Compiler paths can be overridden with `WINDOWS_CC`,
 `WINDOWS_CXX`, `WINDOWS_AR`; `BUILD_DIR` overrides this repository's output.
 
-`make` builds `dinput8.dll`, `kw_runtime.dll`, `kw_engine.dll`, its import library,
+`make` builds `winmm.dll`, `kw_runtime.dll`, `kw_engine.dll`, its import library,
 and shared timing/config static libraries. Engine support sources are under `src/engine`, `src/config`, and
 `src/timing`; see [engine API](docs/ENGINE_API.md).
 
@@ -68,11 +68,11 @@ the runtime ZIP, matching sources, build information and checksums.
 
 Run `make bundle`, close the game, and copy the contents of `build/bundle/` to
 the directory containing `cnc3ep1.dat`, normally `RetailExe/1.2`. Keep
-`dinput8.dll`, `kw_runtime.dll` and `kw_engine.dll` together. Copy each desired
+`winmm.dll`, `kw_runtime.dll` and `kw_engine.dll` together. Copy each desired
 plugin's bundle onto the same directory; plugins require this loader to run.
 Preserve customized plugin INIs when upgrading. On Wine, select native-first
-`dinput8` loading for this game if it is not already configured.
+`winmm` loading for this game if it is not already configured.
 
-There is no `make install` target. `BUNDLE_DIR` selects a generated staging
-directory, not an installation destination. Native Windows build instructions
+Use `make install DESTDIR=/absolute/path/to/payload` to stage this component.
+`DESTDIR` and `BUNDLE_DIR` select dedicated payload directories, not live game directories. Native Windows build instructions
 remain future work; the compiler/output overrides are retained for that path.

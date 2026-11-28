@@ -95,13 +95,13 @@ pacing is provided by `kw_pacing` for every role.
 ## Loader roles and universal pacing
 
 Pacing has `roles=any` and depends only on the loader SDK. Normal startup
-uses the DirectInput factory. An external process launcher can load the same
-`dinput8.dll` and call `KwFrameworkStartInjected` before resuming the game.
+uses the WinMM proxy's deferred engine startup callback. An external process launcher can load the same
+`winmm.dll` and call `KwFrameworkStartInjected` before resuming the game.
 This Windows thread-entry adapter takes a numeric role and delegates to
 `KwFrameworkStart`; the public contract is in `kwf/loader.h`.
 
 `KWF_ROLE_HEADLESS` selects the manifest role, independently of rendering state.
-Later DirectInput calls preserve that role and forward to system DirectInput.
+Later WinMM calls forward to system WinMM without changing that role.
 Startup is once-only per process; a role change is rejected. Manifest values
 are `rendered`, `headless`, and `any`. Launchers own their startup ordering
 and deployment policy. Absent or disabled pacing retains native waits;

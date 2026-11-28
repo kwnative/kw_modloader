@@ -23,10 +23,11 @@ endif
 endif
 INTEGRATION_SETTINGS := TEST=$(WITH_TEST_INTEGRATION):$(PROVIDER_HEADER)
 ALL_OBJECTS := $(OBJ_DIR)/consumer.o
-.PHONY: all bundle stage
+.PHONY: all bundle stage install
 all: $(ALL_OBJECTS)
 bundle: all
 stage: bundle
+install: all
 $(ALL_OBJECTS):
 	@mkdir -p "$(@D)"
 	@printf '%s\n' '$(WITH_TEST_INTEGRATION)' > "$@"
@@ -52,6 +53,7 @@ expect_flag()
 fixture_reset; run_make; expect_flag 0
 fixture_reset; run_make bundle; expect_flag 1
 fixture_reset; run_make stage; expect_flag 1
+fixture_reset; run_make install; expect_flag 1
 fixture_reset; run_make bundle 'KWMOD_BUNDLE_PROVIDERS=consumer test-provider'; expect_flag 1
 fixture_reset; run_make bundle 'KWMOD_BUNDLE_PROVIDERS=consumer another-provider'; expect_flag 0
 fixture_reset; run_make bundle KWMOD_BUNDLE_PROVIDERS=; expect_flag 0
@@ -81,4 +83,4 @@ done
 run_make all; expect_flag 0
 fixture_reset; run_make bundle KWMOD_BUNDLE_PROVIDERS=test-provider; expect_flag 1
 run_make bundle KWMOD_BUNDLE_PROVIDERS=another-provider; expect_flag 0
-echo 'PASS optional integration cases=13; transitions, overrides and unchanged timestamps'
+echo 'PASS optional integration cases=14; transitions, overrides and unchanged timestamps'

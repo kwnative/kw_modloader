@@ -93,12 +93,13 @@ static bool configuration(const std::string &path)
     const auto extension = path_key(fs::u8path(path).extension().u8string());
     return extension == ".INI" || extension == ".KWPLUGIN";
 }
-static void allowed(const std::string &path)
+static void allowed(const std::string &path, bool legacy_receipt = false)
 {
     kwmod_bundle::relative_name(path);
     const auto key = path_key(path);
-    require(key == "DINPUT8.DLL" || key == "KW_RUNTIME.DLL" || key == "KW_ENGINE.DLL" || key == "README-BUNDLE.MD" ||
-                key.compare(0, 8, "PLUGINS/") == 0 || key.compare(0, 5, "DOCS/") == 0 || key.compare(0, 9, "LICENSES/") == 0,
+    require((legacy_receipt && key == "DINPUT8.DLL") || key == "WINMM.DLL" || key == "KW_RUNTIME.DLL" || key == "KW_ENGINE.DLL" ||
+                key == "README-BUNDLE.MD" || key.compare(0, 8, "PLUGINS/") == 0 || key.compare(0, 5, "DOCS/") == 0 ||
+                key.compare(0, 9, "LICENSES/") == 0,
             "payload contains a destination outside the loader/plugin layout: " + path);
     const auto extension = path_key(fs::u8path(path).extension().u8string());
     require(extension != ".DAT" && extension != ".BIG" && extension != ".SKUDEF", "installer cannot distribute or replace game data");
@@ -181,7 +182,7 @@ Receipt read_receipt(const fs::path &engine)
     for (const auto &row : value.at("files").array) {
         Entry entry;
         entry.file = {row.at("path").string(), row.at("sha256").string(), row.at("size").integer()};
-        allowed(entry.file.name);
+        allowed(entry.file.name, true);
         (void)safe(engine, entry.file.name);
         valid_hash(entry.file.hash);
         require(row.at("owners").kind == Json::Kind::Array, "invalid receipt owners");
@@ -219,7 +220,7 @@ kwmod_bundle::Inventory verify_payload(const fs::path &payload)
         allowed(record.name);
         names.insert(path_key(record.name));
     }
-    require(names.count("DINPUT8.DLL") && names.count("KW_RUNTIME.DLL") && names.count("KW_ENGINE.DLL"), "incomplete loader runtime payload");
+    require(names.count("WINMM.DLL") && names.count("KW_RUNTIME.DLL") && names.count("KW_ENGINE.DLL"), "incomplete loader runtime payload");
     return content;
 }
 Plan plan_install(const fs::path &payload, const fs::path &selected, const std::string &product, const std::string &version)
@@ -422,7 +423,7 @@ static void recover_locked(const fs::path &engine)
         valid_hash(change.after, true);
         require(paths.insert(path_key(change.path)).second, "duplicate recovery destination");
         if (change.path != receipt_name)
-            allowed(change.path);
+            allowed(change.path, true);
         (void)safe(engine, change.path, change.path == receipt_name);
         changes.push_back(std::move(change));
     }

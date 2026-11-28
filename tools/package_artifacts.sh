@@ -6,7 +6,7 @@ set -euo pipefail
 [[ $# == 6 ]] || { echo 'Usage: package_artifacts.sh NAME PAYLOAD SETUP_EXE SOURCE_TGZ BUILD_INFO DIST' >&2; exit 2; }
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 name=$1 payload=$(realpath -- "$2") setup=$(realpath -- "$3") sources=$(realpath -- "$4") info=$(realpath -- "$5")
-[[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -f $payload/bundle-manifest.json && -f $payload/dinput8.dll && -f $setup && -f $sources && -f $info ]] || exit 2
+[[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && -f $payload/bundle-manifest.json && -f $setup && -f $sources && -f $info ]] || exit 2
 [[ -f $setup.installer-info ]] || { echo 'Missing installer build receipt' >&2; exit 1; }
 product=$(sed -n 's/^product=//p' "$setup.installer-info")
 version=$(sed -n 's/^version=//p' "$setup.installer-info")
@@ -44,7 +44,7 @@ available as a standalone release asset.
 
 Manual installation: copy runtime/ contents into the directory containing
 cnc3ep1.dat (normally RetailExe/1.2). Preserve customized plugin INIs/manifests.
-Do not overwrite an unrelated dinput8.dll. Under Wine, native-first dinput8
+Do not overwrite an unrelated winmm.dll. Under Wine, native-first winmm
 loading must be enabled for the game; setup can configure it in that prefix.
 
 The installer uninstaller is stored under RetailExe/1.2/.kw-install/ and is

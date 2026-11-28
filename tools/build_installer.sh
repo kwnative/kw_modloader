@@ -7,7 +7,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 product=$1 version=$2 payload=$(realpath -- "$3")
 case $product in kw-suite) title='KW Suite';; kw-modloader) title='KW Modloader';; *) echo 'Unknown installer product' >&2; exit 2;; esac
 [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo 'Invalid version' >&2; exit 2; }
-[[ -f $payload/bundle-manifest.json && -f $payload/dinput8.dll && ! -e $4 ]] || { echo 'Expected a staged runtime and a new EXE output' >&2; exit 2; }
+[[ -f $payload/bundle-manifest.json && -f $payload/winmm.dll && ! -e $4 ]] || { echo 'Expected a staged runtime and a new EXE output' >&2; exit 2; }
 mkdir -p -- "$(dirname -- "$4")"
 output=$(realpath -m -- "$4")
 helper=${KWMOD_INSTALL_HELPER:-$root/build/installer/kw_install.exe}

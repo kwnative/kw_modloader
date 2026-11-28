@@ -93,13 +93,13 @@ int wmain(int argc, wchar_t **argv)
         std::cout << "PHASE standalone loader overlay\n" << std::flush;
         require(run(bin / "kw-modloader-setup.exe", args) == 0 && registered(engine, "kw-modloader"), "loader setup failed");
         uninstall(engine, "kw-suite");
-        require(fs::exists(engine / "dinput8.dll") && !fs::exists(engine / "plugins/kw_ui.dll") && get(config) == edited &&
+        require(fs::exists(engine / "winmm.dll") && !fs::exists(engine / "plugins/kw_ui.dll") && get(config) == edited &&
                     fs::exists(engine / "plugins/unowned.dll"),
                 "Suite uninstall ownership failed");
         uninstall(engine, "kw-modloader");
-        require(!fs::exists(engine / "dinput8.dll") && image == kwmod_bundle::sha256(engine / "cnc3ep1.dat"), "loader uninstall changed engine");
-        put(engine / "dinput8.dll", "foreign entry point");
-        require(run(bin / "kw-modloader-setup.exe", args) != 0 && get(engine / "dinput8.dll") == "foreign entry point",
+        require(!fs::exists(engine / "winmm.dll") && image == kwmod_bundle::sha256(engine / "cnc3ep1.dat"), "loader uninstall changed engine");
+        put(engine / "winmm.dll", "foreign entry point");
+        require(run(bin / "kw-modloader-setup.exe", args) != 0 && get(engine / "winmm.dll") == "foreign entry point",
                 "foreign entry point was overwritten");
         fs::copy_file(engine / ".kw-install/receipt.json", output / "final-receipt.json");
         fs::remove_all(game); // Only the generated fake game; never a detected installation.

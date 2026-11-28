@@ -29,7 +29,7 @@ make -j2
 make bundle
 ```
 
-`build/bin/` contains `dinput8.dll`, `kw_runtime.dll` and `kw_engine.dll`.
+`build/bin/` contains `winmm.dll`, `kw_runtime.dll` and `kw_engine.dll`.
 `build/lib/` contains import/static libraries used by plugins. `build/bundle/`
 contains the installable layout, license notices, documentation and inventory.
 It contains no plugins or game files.
@@ -82,7 +82,7 @@ Example installed layout:
 ```text
 RetailExe/1.2/
   cnc3ep1.dat                 # Existing game engine; not distributed here
-  dinput8.dll
+  winmm.dll
   kw_runtime.dll
   kw_engine.dll
   plugins/
@@ -93,16 +93,18 @@ RetailExe/1.2/
   licenses/
 ```
 
-Only this loader supplies `dinput8.dll`. Do not overwrite an unrelated proxy
-without arranging its integration first. On Wine, configure `dinput8` as
+Only this loader supplies `winmm.dll`. Do not overwrite an unrelated proxy
+without arranging its integration first. On Wine, configure `winmm` as
 native-first for this game if needed; a per-launch example from the game root is:
 
 ```sh
-WINEDLLOVERRIDES='dinput8=n,b' wine cnc3ep1.exe
+WINEDLLOVERRIDES='winmm=n,b' wine cnc3ep1.exe
 ```
 
 That environment setting selects the loader; it is not an installation path.
-No `install` Make target or installation-directory variable currently exists.
+`make install DESTDIR=/absolute/path/to/payload` builds and stages the same
+component-owned payload as `make bundle`. The destination must be a dedicated
+staging directory; existing unrelated files are rejected rather than overwritten.
 `make installer` creates a Windows setup EXE without installing it. See
 [INSTALLING.md](INSTALLING.md) for managed installation and release artifacts.
 Build and bundle targets do not modify an installed game. See

@@ -50,7 +50,8 @@ test-selection-batches:
 	"$(OUT_DIR)/tests/test_selection_batches"
 	$(WINDOWS_CC) -std=c11 -O2 -Wall -Wextra -Werror -static -static-libgcc -I"$(REPO_ROOT)/include" \
 	    "$(REPO_ROOT)/tests/test_selection_batches.c" -o "$(OUT_DIR)/tests/test_selection_batches.exe"
-LOADER_OBJECTS := $(call objects,src/loader/dinput8.c)
+LOADER_OBJECTS := $(call objects,src/loader/winmm.c src/loader/bootstrap.c src/loader/startup_gate.c)
+WINMM_DEF := $(OUT_DIR)/generated/winmm.def
 RUNTIME_OBJECTS := $(call objects,src/runtime/runtime.c src/core/core.c)
 EXAMPLE_OBJECTS := $(call objects,plugin_example/src/minimal.c)
 ENGINE_OBJECTS := $(call objects,src/engine/cache.c)
@@ -58,7 +59,7 @@ CONFIG_OBJECTS := $(call objects,src/config/config.c)
 TIMING_OBJECTS := $(call objects,src/timing/common.c src/timing/game_layout.c)
 $(TIMING_OBJECTS): CFLAGS := $(filter-out -Wpedantic,$(CFLAGS))
 ALL_OBJECTS := $(sort $(LOADER_OBJECTS) $(RUNTIME_OBJECTS) $(EXAMPLE_OBJECTS) $(ENGINE_OBJECTS) $(CONFIG_OBJECTS) $(TIMING_OBJECTS))
-TARGETS := $(BIN_DIR)/dinput8.dll $(BIN_DIR)/kw_runtime.dll $(BIN_DIR)/kw_engine.dll $(LIB_DIR)/libkw_engine.a $(LIB_DIR)/libkw_config.a $(LIB_DIR)/libkw_timing.a
+TARGETS := $(BIN_DIR)/winmm.dll $(BIN_DIR)/kw_runtime.dll $(BIN_DIR)/kw_engine.dll $(LIB_DIR)/libkw_engine.a $(LIB_DIR)/libkw_config.a $(LIB_DIR)/libkw_timing.a
 .PHONY: all example clean test-bundle test-bundle-integrations test-no-python test-config \
     test-hook-context test-map-sources test-prefix-index test-patch-registry
 all: $(TARGETS)
@@ -77,6 +78,9 @@ test-no-python:
 	printf 'PASS no Python source files\n'
 test-bundle-integrations:
 	bash "$(REPO_ROOT)/tests/test_bundle_integrations.sh"
+.PHONY: test-component-install
+test-component-install:
+	bash "$(REPO_ROOT)/tests/test_component_install.sh"
 .PHONY: stage-tool
 stage-tool: $(STAGE_TOOL_TARGET)
 $(STAGE_TOOL_TARGET): $(STAGE_TOOL_SOURCES)
@@ -110,7 +114,10 @@ test-map-sources:
 	    $(MAP_SOURCE_TEST_LINK_FLAGS) \
 	    "$(REPO_ROOT)/tests/test_map_source_bindings.c" -o "$(OUT_DIR)/tests/test_map_source_bindings"
 	"$(OUT_DIR)/tests/test_map_source_bindings" "$(ENGINE_IMAGE)"
-$(BIN_DIR)/dinput8.dll: $(LOADER_OBJECTS)
+$(WINMM_DEF): $(REPO_ROOT)/src/loader/winmm.def.in $(REPO_ROOT)/src/loader/winmm_exports.inc
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CC) -E -P -x c -I"$(REPO_ROOT)/src/loader" "$<" -o "$@"
+$(BIN_DIR)/winmm.dll: $(LOADER_OBJECTS) $(WINMM_DEF)
 	@mkdir -p "$(@D)"
 	$(WINDOWS_CC) $(DLL_FLAGS) $^ -o "$@"
 $(BIN_DIR)/kw_runtime.dll: $(RUNTIME_OBJECTS)
@@ -132,7 +139,7 @@ clean:
 	$(RM) $(TARGETS) $(BIN_DIR)/kw_example.dll $(ALL_OBJECTS) $(ALL_OBJECTS:.o=.d) $(STAGE_TOOL_TARGET) $(STAGE_TEST_TARGET)
 -include $(ALL_OBJECTS:.o=.d)
 
-BUNDLE_FILES := $(BIN_DIR)/dinput8.dll=dinput8.dll \
+BUNDLE_FILES := $(BIN_DIR)/winmm.dll=winmm.dll \
     $(BIN_DIR)/kw_runtime.dll=kw_runtime.dll \
     $(BIN_DIR)/kw_engine.dll=kw_engine.dll \
     $(REPO_ROOT)/docs/BUNDLES.md=README-bundle.md
@@ -155,3 +162,32 @@ artifacts:
 	$(MAKE) -C "$(REPO_ROOT)" installer VERSION="$(VERSION)"
 	KWMOD_INSTALL_VERIFIER="$(OUT_DIR)/host/kw_install" bash "$(REPO_ROOT)/tools/release.sh" \
 	    package "$(VERSION)" "$(BUILD_TIMESTAMP)" "$(BUNDLE_DIR)" "$(SETUP_EXE)" "$(DIST_DIR)"
+
+.PHONY: test-startup
+# Private engine images are optional test inputs, never build prerequisites.
+test-startup:
+	@mkdir -p "$(OUT_DIR)/tests"
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -I"$(REPO_ROOT)/include" \
+	    "$(REPO_ROOT)/tests/test_manifest_startup.c" "$(REPO_ROOT)/src/core/core.c" -o "$(OUT_DIR)/tests/test_manifest_startup"
+	"$(OUT_DIR)/tests/test_manifest_startup"
+	$(HOST_CXX) $(HOST_CXXFLAGS) "$(REPO_ROOT)/tests/test_startup_binding.cpp" -o "$(OUT_DIR)/tests/test_startup_binding"
+	$(if $(ENGINE_IMAGES),"$(OUT_DIR)/tests/test_startup_binding" $(ENGINE_IMAGES),@echo 'Set ENGINE_IMAGES for private executable compatibility checks.')
+
+.PHONY: startup-windows-test
+startup-windows-test: all $(OUT_DIR)/tests/startup/kw_fixture.exe $(OUT_DIR)/tests/startup/plugins/kw_fixture_early.dll $(OUT_DIR)/tests/startup/plugins/kw_fixture_normal.dll
+	cp "$(BIN_DIR)/winmm.dll" "$(BIN_DIR)/kw_runtime.dll" "$(BIN_DIR)/kw_engine.dll" "$(OUT_DIR)/tests/startup/"
+	@printf 'id=fixture-early\nlibrary=kw_fixture_early.dll\nenabled=1\nroles=any\nabi=1\nstartup=early\n' > "$(OUT_DIR)/tests/startup/plugins/early.kwplugin"
+	@printf 'id=fixture-normal\nlibrary=kw_fixture_normal.dll\nenabled=1\nroles=any\nabi=1\nrequires=fixture-early\n' > "$(OUT_DIR)/tests/startup/plugins/normal.kwplugin"
+$(OUT_DIR)/tests/startup/kw_fixture.exe: $(REPO_ROOT)/tests/winmm_fixture.c $(REPO_ROOT)/tests/winmm_fixture_entry.S
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(EXE_FLAGS) -nostartfiles -Wl,-e,_kw_fixture_entry $^ -lwinmm -o "$@"
+$(OUT_DIR)/tests/startup/plugins/kw_fixture_early.dll: $(REPO_ROOT)/tests/winmm_fixture_plugin.c
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) -DKWF_FIXTURE_EARLY=1 $(DLL_FLAGS) "$<" -o "$@"
+$(OUT_DIR)/tests/startup/plugins/kw_fixture_normal.dll: $(REPO_ROOT)/tests/winmm_fixture_plugin.c
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(DLL_FLAGS) "$<" -o "$@"
+$(OUT_DIR)/tests/startup/test_winmm_forwarding.exe: $(REPO_ROOT)/tests/test_winmm_forwarding_win.c $(REPO_ROOT)/src/loader/winmm_exports.inc
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(EXE_FLAGS) "$<" -lwinmm -o "$@"
+startup-windows-test: $(OUT_DIR)/tests/startup/test_winmm_forwarding.exe

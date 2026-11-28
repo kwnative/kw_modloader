@@ -23,6 +23,10 @@ static HANDLE runtime_log_file = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION runtime_log_lock, patch_registry_lock;
 static DWORD startup_thread_id;
 static INIT_ONCE runtime_init_once = INIT_ONCE_STATIC_INIT;
+static INIT_ONCE early_init_once = INIT_ONCE_STATIC_INIT, normal_init_once = INIT_ONCE_STATIC_INIT;
+static uint32_t planned_order[KWF_MAX_PLUGINS], planned_count, game_image_size;
+static int early_complete, normal_complete;
+static HMODULE game_image;
 static HMODULE loader_module;
 static uint32_t process_role;
 static struct {
@@ -281,7 +285,7 @@ static int dependencies_ready(uint32_t index, uint32_t required_state)
         for (j = 0; j < count; ++j)
             if (!strcmp(plugin_manifests[index].required_plugins[d], plugin_manifests[j].id))
                 break;
-        if (j == count || loaded_plugins[j].state != required_state)
+        if (j == count || (loaded_plugins[j].state != required_state && !(required_state == 1 && loaded_plugins[j].state == 2)))
             return 0;
     }
     return 1;
@@ -292,7 +296,6 @@ static BOOL CALLBACK initialize_plugin_runtime(PINIT_ONCE init, PVOID param, PVO
     HANDLE search;
     wchar_t path[MAX_PATH];
     DWORD n;
-    uint32_t order[KWF_MAX_PLUGINS], k, planned_count;
     HMODULE image = GetModuleHandleW(NULL);
     uint32_t image_size = 0;
     (void)init;
@@ -318,6 +321,13 @@ static BOOL CALLBACK initialize_plugin_runtime(PINIT_ONCE init, PVOID param, PVO
     startup_status = KWF_OK;
     runtime_log_message(NULL, "ABI 1.0 startup outside DllMain; discovery before mutation");
     runtime_log_message(NULL, process_role == KWF_ROLE_RENDERED ? "process role=rendered" : "process role=headless");
+    /* Nested plugin libraries must not depend on process cwd or discovery order
+     * to resolve the shared engine SDK beside the loader. Keep it resident. */
+    if (!join_directory_path(path, runtime_root_directory, L"kw_engine.dll") || !LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH)) {
+        runtime_log_message(NULL, "engine SDK load failed; refusing plugin startup");
+        startup_status = KWF_ERROR;
+        return TRUE;
+    }
     if (image && ((IMAGE_DOS_HEADER *)image)->e_magic == IMAGE_DOS_SIGNATURE) {
         IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)image;
         if (dos->e_lfanew > 0 && dos->e_lfanew < 0x100000) {
@@ -354,15 +364,26 @@ static BOOL CALLBACK initialize_plugin_runtime(PINIT_ONCE init, PVOID param, PVO
         startup_status = KWF_ERROR;
         return TRUE;
     }
-    planned_count = kwf_plan_available(plugin_manifests, count, order);
+    game_image = image;
+    game_image_size = image_size;
+    planned_count = kwf_plan_available(plugin_manifests, count, planned_order);
     if (planned_count != count) {
-        runtime_log_message(NULL, "duplicate plugin/library, dependency missing, or dependency cycle; affected plugins skipped before DLL loading");
+        runtime_log_message(NULL, "duplicate, missing/cyclic dependency or impossible startup ordering; affected plugins skipped before DLL loading");
         startup_status = KWF_ERROR;
     }
+    return TRUE;
+}
+static void activate_startup_phase(uint32_t phase)
+{
+    wchar_t path[MAX_PATH];
+    uint32_t k;
+    runtime_log_message(NULL, phase == KWF_STARTUP_EARLY ? "optional early startup phase" : "normal pre-main startup phase");
     startup_phase = 1;
     for (k = 0; k < planned_count; ++k) {
-        uint32_t i = order[k];
+        uint32_t i = planned_order[k];
         struct loaded_plugin *p = &loaded_plugins[i];
+        if (plugin_manifests[i].startup != phase)
+            continue;
         wchar_t library[96];
         kwf_query_fn query;
         uint32_t prepare_result;
@@ -391,8 +412,8 @@ static BOOL CALLBACK initialize_plugin_runtime(PINIT_ONCE init, PVOID param, PVO
                                           process_role,
                                           (uintptr_t)loader_module,
                                           (uintptr_t)p->module,
-                                          (uintptr_t)image,
-                                          image_size,
+                                          (uintptr_t)game_image,
+                                          game_image_size,
                                           (const uint16_t *)runtime_root_directory,
                                           (const uint16_t *)plugin_directory,
                                           &host,
@@ -409,8 +430,10 @@ static BOOL CALLBACK initialize_plugin_runtime(PINIT_ONCE init, PVOID param, PVO
     runtime_log_message(NULL, "all prepare callbacks complete; activation begins");
     startup_phase = 2;
     for (k = 0; k < planned_count; ++k) {
-        uint32_t i = order[k], r;
+        uint32_t i = planned_order[k], r;
         struct loaded_plugin *p = &loaded_plugins[i];
+        if (plugin_manifests[i].startup != phase)
+            continue;
         if (p->state != 1) {
             startup_status = KWF_ERROR;
             continue;
@@ -435,10 +458,28 @@ static BOOL CALLBACK initialize_plugin_runtime(PINIT_ONCE init, PVOID param, PVO
         }
     }
     startup_phase = 3;
+    runtime_log_message(NULL, "phase complete; modules retained until process exit");
+}
+static BOOL CALLBACK activate_early(PINIT_ONCE once, PVOID argument, PVOID *context)
+{
+    (void)once;
+    (void)argument;
+    (void)context;
+    activate_startup_phase(KWF_STARTUP_EARLY);
+    early_complete = 1;
+    return TRUE;
+}
+static BOOL CALLBACK activate_normal(PINIT_ONCE once, PVOID argument, PVOID *context)
+{
+    (void)once;
+    (void)argument;
+    (void)context;
+    activate_startup_phase(KWF_STARTUP_NORMAL);
+    normal_complete = 1;
     runtime_log_message(NULL, "startup complete; modules retained until process exit");
     return TRUE;
 }
-uint32_t KWF_CALL KwFrameworkInitialize(HMODULE loader, uint32_t role)
+static uint32_t initialize_to_phase(HMODULE loader, uint32_t role, int early_only)
 {
     /* Loader calls this once on its serialized startup path. A second role is
      * rejected rather than turning a rendered process into a headless process. */
@@ -450,7 +491,25 @@ uint32_t KWF_CALL KwFrameworkInitialize(HMODULE loader, uint32_t role)
     process_role = role;
     if (!InitOnceExecuteOnce(&runtime_init_once, initialize_plugin_runtime, NULL, NULL))
         return KWF_ERROR;
+    if (runtime_log_file == INVALID_HANDLE_VALUE)
+        return KWF_ERROR;
+    if (early_only ? early_complete : normal_complete)
+        return startup_status;
+    if (GetCurrentThreadId() != startup_thread_id)
+        return KWF_BAD_PHASE;
+    if (!InitOnceExecuteOnce(&early_init_once, activate_early, NULL, NULL))
+        return KWF_ERROR;
+    if (!early_only && !InitOnceExecuteOnce(&normal_init_once, activate_normal, NULL, NULL))
+        return KWF_ERROR;
     return startup_status;
+}
+uint32_t KWF_CALL KwFrameworkInitialize(HMODULE loader, uint32_t role)
+{
+    return initialize_to_phase(loader, role, 0);
+}
+uint32_t KWF_CALL KwFrameworkInitializeEarly(HMODULE loader, uint32_t role)
+{
+    return initialize_to_phase(loader, role, 1);
 }
 uint32_t KWF_CALL KwFrameworkStatus(void)
 {

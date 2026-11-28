@@ -127,13 +127,13 @@ std::vector<fs::path> discover()
 #endif
     return result;
 }
-void wine_activation(const fs::path &engine, bool installing)
+static void wine_activation_entry(const fs::path &engine, bool installing, bool legacy)
 {
 #ifdef _WIN32
     if (!under_wine())
         return;
     struct ActivationLock {
-        HANDLE handle = CreateMutexW(nullptr, FALSE, L"Local\\KWNative-WineDinput8");
+        HANDLE handle = CreateMutexW(nullptr, FALSE, L"Local\\KWNative-WineBootstrap");
         ActivationLock()
         {
             require(handle != nullptr, "cannot lock Wine activation state");
@@ -153,9 +153,10 @@ void wine_activation(const fs::path &engine, bool installing)
     const auto receipt = read_receipt(engine);
     if (installing && receipt.products.empty())
         return;
-    if (!installing && !receipt.products.empty())
+    if (!installing && !legacy && !receipt.products.empty())
         return;
-    constexpr const wchar_t *state_path = L"Software\\KWNative\\WineDinput8";
+    const wchar_t *state_path = legacy ? L"Software\\KWNative\\WineDinput8" : L"Software\\KWNative\\WineWinmm";
+    const wchar_t *entry = legacy ? L"dinput8" : L"winmm";
     constexpr const wchar_t *override_path = L"Software\\Wine\\AppDefaults\\cnc3ep1.dat\\DllOverrides";
     Key state, overrides, owners;
     if (!installing && RegOpenKeyExW(HKEY_CURRENT_USER, state_path, 0, KEY_ALL_ACCESS, &state.value) != ERROR_SUCCESS)
@@ -171,13 +172,13 @@ void wine_activation(const fs::path &engine, bool installing)
     if (installing) {
         if (registry_string(state.value, L"Schema") != L"1") {
             bool present = false;
-            const auto original = registry_string(overrides.value, L"dinput8", &present);
+            const auto original = registry_string(overrides.value, entry, &present);
             set_string(state.value, L"Original", original);
             set_string(state.value, L"Present", present ? L"1" : L"0");
             set_string(state.value, L"Schema", L"1");
         }
         set_string(owners.value, id.c_str(), engine.wstring());
-        set_string(overrides.value, L"dinput8", L"native,builtin");
+        set_string(overrides.value, entry, L"native,builtin");
     } else {
         (void)RegDeleteValueW(owners.value, id.c_str());
         DWORD count = 0;
@@ -187,11 +188,11 @@ void wine_activation(const fs::path &engine, bool installing)
         if (count)
             return;
         require(registry_string(state.value, L"Schema") == L"1", "unknown Wine activation receipt");
-        if (registry_string(overrides.value, L"dinput8") == L"native,builtin") {
+        if (registry_string(overrides.value, entry) == L"native,builtin") {
             if (registry_string(state.value, L"Present") == L"1")
-                set_string(overrides.value, L"dinput8", registry_string(state.value, L"Original"));
+                set_string(overrides.value, entry, registry_string(state.value, L"Original"));
             else
-                require(RegDeleteValueW(overrides.value, L"dinput8") == ERROR_SUCCESS, "cannot restore Wine override");
+                require(RegDeleteValueW(overrides.value, entry) == ERROR_SUCCESS, "cannot restore Wine override");
         }
         // Only our own bookkeeping is removed. Keep the AppDefaults key and
         // any value edited by the user after installation.
@@ -204,7 +205,18 @@ void wine_activation(const fs::path &engine, bool installing)
 #else
     (void)engine;
     (void)installing;
+    (void)legacy;
 #endif
+}
+void wine_activation(const fs::path &engine, bool installing)
+{
+    wine_activation_entry(engine, installing, false);
+    // Retire only our recorded legacy override, and only after the legacy DLL
+    // is gone. A foreign/replaced proxy and other installations remain untouched.
+    std::error_code error;
+    const bool legacy_present = fs::exists(engine / "dinput8.dll", error);
+    if (!error && !legacy_present)
+        wine_activation_entry(engine, false, true);
 }
 void result_file(const fs::path &file, const std::map<std::string, std::string> &values)
 {

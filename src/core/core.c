@@ -80,6 +80,14 @@ int kwf_manifest_parse(const char *text, size_t size, struct kwf_manifest *out)
             bit = 16;
             if (strcmp(value, "1"))
                 return 0;
+        } else if (!strcmp(key, "startup")) {
+            bit = 128;
+            if (!strcmp(value, "normal"))
+                out->startup = KWF_STARTUP_NORMAL;
+            else if (!strcmp(value, "early"))
+                out->startup = KWF_STARTUP_EARLY;
+            else
+                return 0;
         } else if (!strcmp(key, "requires") || !strcmp(key, "after")) {
             int optional = !strcmp(key, "after");
             char (*names)[KWF_ID_SIZE] = optional ? out->after : out->required_plugins;
@@ -119,6 +127,16 @@ uint32_t kwf_plan_available(const struct kwf_manifest *items, uint32_t count, ui
     for (i = 0; i < count; ++i) {
         if (!items[i].enabled)
             invalid[i] = 1;
+        if (items[i].startup > KWF_STARTUP_EARLY)
+            invalid[i] = 1;
+        if (items[i].startup == KWF_STARTUP_EARLY) {
+            for (d = 0; d < items[i].dependency_count + items[i].after_count; ++d) {
+                const char *dependency = d < items[i].dependency_count ? items[i].required_plugins[d] : items[i].after[d - items[i].dependency_count];
+                for (j = 0; j < count; ++j)
+                    if (!strcmp(items[j].id, dependency) && items[j].startup != KWF_STARTUP_EARLY)
+                        invalid[i] = 1;
+            }
+        }
         for (j = 0; j < i; ++j)
             if (!strcmp(items[i].id, items[j].id) || !strcmp(items[i].library, items[j].library))
                 invalid[i] = invalid[j] = 1;
@@ -173,7 +191,8 @@ uint32_t kwf_plan_available(const struct kwf_manifest *items, uint32_t count, ui
                 if (j < count && !invalid[j] && !emitted[j])
                     ready = 0;
             }
-            if (ready && (best == count || strcmp(items[i].id, items[best].id) < 0))
+            if (ready && (best == count || items[i].startup > items[best].startup ||
+                          (items[i].startup == items[best].startup && strcmp(items[i].id, items[best].id) < 0)))
                 best = i;
         }
         if (best == count)

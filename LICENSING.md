@@ -35,7 +35,7 @@ The MIT attribution and permission notice must accompany copies or substantial
 portions of that SDK material, including when incorporated into a binary.
 
 The explicit independent-plugin permission allows the plugin to load, link and
-communicate through the public `kwf`/`kwengine` interfaces with `dinput8.dll`,
+communicate through the public `kwf`/`kwengine` interfaces with `winmm.dll`,
 `kw_runtime.dll` and `kw_engine.dll`, while keeping its own proprietary license
 and source private. The permission is needed for the GPL runtime boundary;
 permissive header declarations alone are not the whole licensing arrangement.

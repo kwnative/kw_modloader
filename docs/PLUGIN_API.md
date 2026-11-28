@@ -2,7 +2,7 @@
 
 Include `<kwf/plugin.h>` from `include/`. The generic SDK is independent of game-specific features, graphics and networking. Runtime callbacks are supplied as a
 function table, so a plugin does not need an import library for `kw_runtime.dll`.
-The generic runtime artifacts are `build/bin/dinput8.dll` and `kw_runtime.dll`;
+The generic runtime artifacts are `build/bin/winmm.dll` and `kw_runtime.dll`;
 the same repository also builds shared `kw_engine.dll` and engine helper libraries.
 
 ## Entry and lifecycle
@@ -16,12 +16,12 @@ internally, but classes/STL/exceptions/allocator ownership must not cross the AB
 validates struct size, ABI, role and required capabilities. `prepare(context)`
 may read configuration, discover engine addresses, publish service tables and
 reserve patch ranges, but cannot mutate game memory or start engine work.
-All preparation completes before activation starts. `activate()` runs outside
+All preparation in each startup phase completes before its activation starts. `activate()` runs outside
 DllMain, on the startup/engine-owner thread, and may install approved patches.
 Query/DllMain must not hook, perform IO, load modules or spawn threads.
 
 Roles are `rendered`, `headless` or both. Disabled/wrong-role plugins are filtered
-before LoadLibrary. Normal DInput8 startup selects rendered; an explicitly audited
+before LoadLibrary. Automatic WinMM startup selects rendered; an explicitly audited
 injector can use `KwFrameworkStart(role)`. Role cannot change after startup.
 There is no dynamic unload callback: hooked modules stay resident until exit.
 
@@ -34,7 +34,20 @@ DLL basenames, no path traversal. Unknown/duplicate keys or incompatible values
 refuse that entry. `requires` is a hard dependency; `after` orders an available
 provider without making it mandatory. Declare service-provider dependencies.
 Cycles/failures refuse the affected component, not unrelated plugins or system
-DirectInput forwarding. See `plugin_example/` for source and manifest.
+WinMM forwarding. See `plugin_example/` for source and manifest.
+
+`startup=normal` is the default. It initializes plugins after the engine's CRT
+and global constructors, immediately before WinMain. Optional `startup=early`
+initializes that plugin at process entry, after security-cookie initialization
+but before engine CRT/global initialization. Early plugins must not access
+engine objects that have not been initialized. An early plugin cannot declare
+`requires` or `after` on a normal-phase plugin; normal plugins may depend on early
+plugins. The public plugin ABI is unchanged.
+
+The WinMM constructor only arms the startup callbacks. Runtime and plugin loading
+take place outside the Windows loader lock. An explicit managed
+`KwFrameworkStart(role)` runs both phases immediately, preserving launcher-controlled
+startup ordering. Initialization remains once-only.
 
 ## Host callbacks
 

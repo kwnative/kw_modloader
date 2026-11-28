@@ -9,11 +9,13 @@
 #define KWF_ID_SIZE 64U
 #define KWF_MANIFEST_LIMIT 4096U
 #define KWF_MAX_PATCH_BYTES 64U
+#define KWF_STARTUP_NORMAL 0U
+#define KWF_STARTUP_EARLY 1U
 struct kwf_manifest {
     char id[KWF_ID_SIZE], library[96];
     char required_plugins[KWF_MAX_DEPENDENCIES][KWF_ID_SIZE];
     char after[KWF_MAX_DEPENDENCIES][KWF_ID_SIZE];
-    uint32_t enabled, roles, dependency_count, after_count;
+    uint32_t enabled, roles, dependency_count, after_count, startup;
 };
 int kwf_manifest_parse(const char *text, size_t size, struct kwf_manifest *out);
 /* Returns false for missing/disabled dependencies, duplicate IDs/libraries or

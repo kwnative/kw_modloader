@@ -28,7 +28,7 @@ KWMOD_TIMING_LIB := $(KWMOD_LIB_DIR)/libkw_timing.a
 # A composition passes selected plugin repository names; an overlay may use
 # any available provider headers without bundling/installing that provider.
 kwmod_bundle_provider_selected = $(if $(filter undefined,$(origin KWMOD_BUNDLE_PROVIDERS)),1,$(filter $(1),$(KWMOD_BUNDLE_PROVIDERS)))
-kwmod_bundle_integration_default = $(if $(and $(filter bundle stage,$(MAKECMDGOALS)),$(wildcard $(1)),\
+kwmod_bundle_integration_default = $(if $(and $(filter bundle stage install,$(MAKECMDGOALS)),$(wildcard $(1)),\
     $(call kwmod_bundle_provider_selected,$(2))),1,0)
 CPPFLAGS += -I"$(REPO_ROOT)/include" -I"$(KWMOD_SDK_ROOT)/include"
 # Do not embed the builder's checkout paths in __FILE__ or debug information.

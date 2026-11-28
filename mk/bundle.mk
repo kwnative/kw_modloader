@@ -17,7 +17,12 @@ BUNDLE_FILES += $(foreach file,$(wildcard $(REPO_ROOT)/docs/*),$(file)=docs/$(no
 BUNDLE_FILES += $(foreach file,$(wildcard $(REPO_ROOT)/THIRD_PARTY_NOTICES.md),$(file)=docs/$(notdir $(REPO_ROOT))/$(notdir $(file)))
 BUNDLE_FILES += $(foreach file,$(wildcard $(REPO_ROOT)/notices/*),$(file)=licenses/$(notdir $(REPO_ROOT))/$(notdir $(file)))
 BUNDLE_FILES += $(foreach file,$(wildcard $(REPO_ROOT)/notices/*),$(file)=docs/$(notdir $(REPO_ROOT))/notices/$(notdir $(file)))
-.PHONY: bundle stage
+.PHONY: bundle stage install
 bundle: all kwmod-stage-tool
 	"$(KWMOD_STAGE_TOOL)" --output "$(BUNDLE_DIR)" --component "$(notdir $(REPO_ROOT))" $(foreach file,$(BUNDLE_FILES),--file "$(file)")
 stage: bundle
+# DESTDIR is a dedicated component payload directory, not an existing game.
+# The same inventory/stager owns both layouts and rejects unrelated output.
+install:
+	@test -n "$(strip $(DESTDIR))" || { echo 'Set DESTDIR to a dedicated component staging directory.' >&2; exit 2; }
+	$(MAKE) -C "$(REPO_ROOT)" BUNDLE_DIR="$(DESTDIR)" bundle

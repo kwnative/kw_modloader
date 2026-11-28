@@ -1,6 +1,6 @@
 # Building and composing runtime bundles
 
-Install a matching `dinput8.dll`, `kw_runtime.dll`, `kw_engine.dll` and selected
+Install a matching `winmm.dll`, `kw_runtime.dll`, `kw_engine.dll` and selected
 plugin overlays. Each plugin owns its configuration and feature-specific
 deployment requirements. See the component README and `PLUGIN_INTERACTION.md`.
 
@@ -16,7 +16,7 @@ The output is relative to the game engine directory, normally `RetailExe/1.2`:
 
 ```text
 bundle/
-  dinput8.dll                  # Loader bundle
+  winmm.dll                  # Loader bundle
   kw_runtime.dll
   kw_engine.dll
   README-bundle.md
