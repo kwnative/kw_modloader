@@ -85,19 +85,31 @@ int wmain(int argc, wchar_t **argv)
         require(registered(engine, "kw-suite") && fs::exists(engine / "plugins/kw_ui.dll"), "Suite registration/payload missing");
         const auto config = engine / "plugins/kw_ui.ini";
         const auto edited = get(config) + "\n; installer acceptance: preserve this setting\n";
+        const auto plugin_hash = kwmod_bundle::sha256(engine / "plugins/kw_ui.dll");
+        const auto manifest = engine / "plugins/kw_ui.kwplugin";
+        const auto edited_manifest = get(manifest) + "\n; installer acceptance: preserve manifest edits\n";
         put(config, edited);
+        put(manifest, edited_manifest);
+        put(engine / "plugins/kw_ui.dll", "edited managed plugin, never loaded");
         put(engine / "plugins/unowned.dll", "acceptance marker, never loaded");
         std::cout << "PHASE repeat Suite install with custom configuration\n" << std::flush;
         require(run(bin / "kw-suite-setup.exe", args) == 0, "Suite repeat install failed");
-        require(get(config) == edited && fs::exists(engine / "plugins/kw_ui.ini.defaults"), "custom configuration changed");
+        require(get(config) == edited && get(manifest) == edited_manifest && fs::exists(engine / "plugins/kw_ui.ini.defaults") &&
+                    kwmod_bundle::sha256(engine / "plugins/kw_ui.dll") == plugin_hash &&
+                    get(engine / ".kw-install/preserved/2/plugins/kw_ui.dll") == "edited managed plugin, never loaded",
+                "repeat setup lost edits or failed to replace/archive the managed plugin");
         std::cout << "PHASE standalone loader overlay\n" << std::flush;
         require(run(bin / "kw-modloader-setup.exe", args) == 0 && registered(engine, "kw-modloader"), "loader setup failed");
         uninstall(engine, "kw-suite");
         require(fs::exists(engine / "winmm.dll") && !fs::exists(engine / "plugins/kw_ui.dll") && get(config) == edited &&
-                    fs::exists(engine / "plugins/unowned.dll"),
+                    fs::exists(engine / "plugins/unowned.dll") && !fs::exists(manifest) &&
+                    get(engine / ".kw-install/preserved/4/plugins/kw_ui.kwplugin") == edited_manifest,
                 "Suite uninstall ownership failed");
+        put(engine / "winmm.dll", "edited managed loader, never loaded");
         uninstall(engine, "kw-modloader");
-        require(!fs::exists(engine / "winmm.dll") && image == kwmod_bundle::sha256(engine / "cnc3ep1.dat"), "loader uninstall changed engine");
+        require(!fs::exists(engine / "winmm.dll") && image == kwmod_bundle::sha256(engine / "cnc3ep1.dat") &&
+                    get(engine / ".kw-install/preserved/5/winmm.dll") == "edited managed loader, never loaded",
+                "loader uninstall changed engine or failed to archive edits");
         put(engine / "winmm.dll", "foreign entry point");
         require(run(bin / "kw-modloader-setup.exe", args) != 0 && get(engine / "winmm.dll") == "foreign entry point",
                 "foreign entry point was overwritten");

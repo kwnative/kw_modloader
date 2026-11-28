@@ -59,7 +59,8 @@ Runtime loading uses `.kwplugin` manifests; configuration uses `.ini` files.
 
 ## Manual installation
 
-End users can use the release setup EXE or the ZIP's `kw-modloader-setup.exe`. See
+End users can use the separate release setup EXE, or copy the runtime ZIP's
+`runtime/` contents manually. The ZIP contains no installer. See
 [installation and releases](docs/INSTALLING.md) for discovery, upgrades,
 configuration preservation, Wine activation and uninstall. Runtime releases
 contain no SDK headers/import libraries; developers build those from a tagged

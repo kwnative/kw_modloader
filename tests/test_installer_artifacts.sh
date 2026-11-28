@@ -39,9 +39,12 @@ printf '{}\n' > "$fixture/build/payload/bundle-manifest.json"
 run
 name=kw-modloader-v0.1.0-test-202611131600
 (cd "$fixture/dist" && sha256sum -c "$name-SHA256SUMS")
-unzip -p "$fixture/dist/$name-windows-x86.zip" kw-modloader-setup.exe | cmp - "$fixture/dist/$name-setup.exe"
+cmp "$fixture/build/setup.exe" "$fixture/dist/$name-setup.exe"
 unzip -Z1 "$fixture/dist/$name-windows-x86.zip" > "$scratch/list"
 grep -qx runtime/winmm.dll "$scratch/list"
+! grep -Eq '(^|/)(kw-suite-setup\.exe|kw-modloader-setup\.exe|INSTALLER-INFO\.txt)$' "$scratch/list"
+unzip -p "$fixture/dist/$name-windows-x86.zip" runtime/winmm.dll | cmp - "$fixture/build/payload/winmm.dll"
+unzip -p "$fixture/dist/$name-windows-x86.zip" README-install.txt | grep -q 'separate'
 ! grep -Eq '^runtime/(include|lib)/|\.a$' "$scratch/list"
 reject run
 cat > "$scratch/bin/gh" <<'EOF'
@@ -58,4 +61,4 @@ grep -qx 'release edit v0.1.0-test --draft=false' "$PUBLISH_LOG"
 : > "$PUBLISH_LOG"
 reject env FAIL_CREATE=1 bash "$fixture/tools/publish_release.sh" v0.1.0-test "$fixture/dist"
 ! grep -q 'release edit' "$PUBLISH_LOG"
-echo 'PASS standalone artifacts: source cleanliness, payload/setup binding, ZIP/EXE identity, sources/checksums, overwrite refusal, mocked publication'
+echo 'PASS standalone artifacts: source cleanliness, payload/setup binding, separate runtime/installer/sources, checksums, overwrite refusal, mocked publication'

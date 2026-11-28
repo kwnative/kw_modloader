@@ -103,7 +103,7 @@ FunctionEnd
 Function ConfirmGame
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 80u "${TITLE} will be installed into:$\r$\n$INSTDIR$\r$\n$\r$\nExisting customized settings will be kept. New defaults will be saved separately where needed. Close the game before continuing."
+  ${NSD_CreateLabel} 0 0 100% 80u "${TITLE} will be installed into:$\r$\n$INSTDIR$\r$\n$\r$\nPrevious managed files will be updated or retired. Customized settings will be kept; edited retired files will be backed up. Close the game before continuing."
   Pop $0
   StrCpy $WineBox ""
   ${If} $Wine == 1
@@ -172,6 +172,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KWNative-${PRODUCT}-$InstallID" DisplayVersion "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KWNative-${PRODUCT}-$InstallID" InstallLocation "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KWNative-${PRODUCT}-$InstallID" UninstallString '"$INSTDIR\.kw-install\uninstall-${PRODUCT}.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KWNative-${PRODUCT}-$InstallID" QuietUninstallString '"$INSTDIR\.kw-install\uninstall-${PRODUCT}.exe" /S'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KWNative-${PRODUCT}-$InstallID" NoModify 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KWNative-${PRODUCT}-$InstallID" NoRepair 1
   ${If} ${Errors}

@@ -55,6 +55,7 @@ int main()
         put(source / "loader", "loader-v1");
         put(source / "config", "setting=1\n");
         put(source / "plugin", "plugin-v1");
+        put(source / "manifest", "[plugin]\nenabled=true\n");
         const auto stage = [&](bool plugin) {
             std::vector<std::string> arguments{"--output", payload.u8string(), "--component",
                                                "fixture",  "--file",           (source / "loader").u8string() + "=winmm.dll"};
@@ -62,7 +63,8 @@ int main()
                                                (source / "loader").u8string() + "=kw_engine.dll"});
             if (plugin) {
                 arguments.insert(arguments.end(), {"--file", (source / "config").u8string() + "=plugins/test.ini", "--file",
-                                                   (source / "plugin").u8string() + "=plugins/test.dll"});
+                                                   (source / "plugin").u8string() + "=plugins/test.dll", "--file",
+                                                   (source / "manifest").u8string() + "=plugins/test.kwplugin"});
             }
             kwmod_bundle::stage(arguments);
         };
@@ -108,6 +110,13 @@ int main()
         kwmod_install::install(payload, game, "kw-suite", "v2");
         require(get(engine / "plugins/test.ini") == "setting=custom\n" && get(engine / "plugins/test.ini.defaults") == "setting=2\n",
                 "config preservation failed");
+        const auto defaults_generation = kwmod_install::read_receipt(engine).generation + 1;
+        put(engine / "plugins/test.ini.defaults", "edited-defaults\n");
+        kwmod_install::install(payload, game, "kw-suite", "v2-repeat");
+        require(get(engine / "plugins/test.ini") == "setting=custom\n" && get(engine / "plugins/test.ini.defaults") == "setting=2\n" &&
+                    get(engine / (".kw-install/preserved/" + std::to_string(defaults_generation) + "/plugins/test.ini.defaults")) ==
+                        "edited-defaults\n",
+                "edited defaults prevented upgrade or were lost");
         const auto before = get(engine / ".kw-install/receipt.json");
         put(source / "loader", "loader-v3");
         stage(true);
@@ -160,6 +169,61 @@ int main()
         fs::remove(engine / "plugins");
         fs::rename(root / "saved-plugins", engine / "plugins");
 #endif
+        // A replacement installation must retire all formerly managed runtime
+        // files, including local edits, without losing the user's contents.
+        const auto upgrade = root / "upgrade" / "RetailExe/1.2";
+        put(upgrade / "cnc3ep1.dat", image);
+        stage(true);
+        kwmod_install::install(payload, upgrade, "kw-suite", "old");
+        put(upgrade / "winmm.dll", "edited-loader");
+        put(upgrade / "plugins/test.dll", "edited-plugin");
+        put(upgrade / "plugins/test.kwplugin", "[plugin]\nenabled=false\n");
+        put(upgrade / "plugins/test.ini", "setting=custom\n");
+        put(upgrade / "plugins/unowned.dll", "other-project");
+        put(source / "loader", "loader-v4");
+        stage(false);
+        const auto upgrade_receipt = get(upgrade / ".kw-install/receipt.json");
+        put(upgrade / ".kw-install/preserved/2/winmm.dll", "existing-archive");
+        rejects([&] { kwmod_install::plan_install(payload, upgrade, "kw-suite", "new"); });
+        require(get(upgrade / "winmm.dll") == "edited-loader" &&
+                    get(upgrade / ".kw-install/preserved/2/winmm.dll") == "existing-archive",
+                "archive collision changed existing contents");
+        fs::remove(upgrade / ".kw-install/preserved/2/winmm.dll");
+        const auto upgrade_changes = kwmod_install::plan_install(payload, upgrade, "kw-suite", "new").changes.size();
+        for (size_t cut = 0; cut < upgrade_changes; ++cut) {
+            kwmod_install::test_interrupt_after = int(cut);
+            try {
+                kwmod_install::install(payload, upgrade, "kw-suite", "new");
+            } catch (int) {
+            }
+            kwmod_install::test_interrupt_after = -1;
+            kwmod_install::recover(upgrade);
+            require(get(upgrade / "winmm.dll") == "edited-loader" && get(upgrade / "plugins/test.dll") == "edited-plugin" &&
+                        get(upgrade / "plugins/test.kwplugin") == "[plugin]\nenabled=false\n" &&
+                        get(upgrade / ".kw-install/receipt.json") == upgrade_receipt,
+                    "archive/delete upgrade failed crash rollback");
+            require(!fs::exists(upgrade / ".kw-install/preserved/2/winmm.dll"), "rollback leaked a preservation file");
+        }
+        kwmod_install::install(payload, upgrade, "kw-suite", "new");
+        require(get(upgrade / "winmm.dll") == "loader-v4" && !fs::exists(upgrade / "plugins/test.dll") &&
+                    !fs::exists(upgrade / "plugins/test.kwplugin") && get(upgrade / "plugins/test.ini") == "setting=custom\n" &&
+                    get(upgrade / "plugins/unowned.dll") == "other-project",
+                "replacement upgrade retained obsolete plugin code/manifest or lost configuration");
+        require(get(upgrade / ".kw-install/preserved/2/winmm.dll") == "edited-loader" &&
+                    get(upgrade / ".kw-install/preserved/2/plugins/test.dll") == "edited-plugin" &&
+                    get(upgrade / ".kw-install/preserved/2/plugins/test.kwplugin") == "[plugin]\nenabled=false\n",
+                "edited runtime/plugin files were not archived");
+        kwmod_install::install(payload, upgrade, "kw-suite", "repeat");
+        require(get(upgrade / ".kw-install/preserved/2/plugins/test.dll") == "edited-plugin",
+                "repeat install changed an earlier preservation archive");
+        put(upgrade / "kw_runtime.dll", "edited-before-uninstall");
+        const auto uninstall_generation = kwmod_install::read_receipt(upgrade).generation + 1;
+        kwmod_install::uninstall(upgrade, "kw-suite");
+        require(!fs::exists(upgrade / "winmm.dll") && !fs::exists(upgrade / "kw_runtime.dll") &&
+                    get(upgrade / (".kw-install/preserved/" + std::to_string(uninstall_generation) + "/kw_runtime.dll")) ==
+                        "edited-before-uninstall" && get(upgrade / "plugins/test.ini") == "setting=custom\n" &&
+                    get(upgrade / "plugins/unowned.dll") == "other-project",
+                "uninstall did not preserve edits while removing owned runtime files");
         fs::remove_all(root);
         std::cout
             << "PASS installer: Unicode paths, fresh/repeat/upgrade, configs, crash rollback/commit, shared ownership, uninstall, foreign/tampered input\n";

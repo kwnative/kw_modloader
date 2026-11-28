@@ -1,7 +1,8 @@
 # Install, upgrade and uninstall
 
-Release packages are for end users. Download either the setup EXE or the ZIP
-containing the same product-named `*-setup.exe` and a `runtime/` directory. No SDK archive,
+Release packages are for end users. Download the standalone setup EXE for automatic
+installation, or the runtime ZIP for manual copying. The ZIP contains a `runtime/`
+directory and instructions, with no installer. No SDK archive,
 headers, import libraries, game binaries or maps are included. Matching source
 archives are supplied separately. Developers can clone a tagged repository and
 build its SDK normally; see [BUILDING.md](BUILDING.md).
@@ -28,9 +29,26 @@ NSIS requires `/D=` to be the last argument; do not add quotation marks inside
 that argument. An explicit path is required in silent mode when discovery does
 not identify one game.
 
-Custom `.ini` and `.kwplugin` files are preserved. New defaults are written as
-`.defaults` siblings when existing settings have been edited. Compare/merge any
-new options yourself. Unowned or edited binaries are not silently replaced.
+Rerunning setup upgrades or repairs the selected installation automatically;
+you do not need to uninstall first. `.kw-install/receipt.json` records relative
+file names, shipped hashes and product ownership. Files omitted by the new
+payload are removed when no other installed product owns them. Missing managed
+files are restored, and unchanged current files need not be copied again.
+
+Custom `.ini` and `.kwplugin` files for installed components are preserved. New
+defaults are written as `.defaults` siblings when existing settings have been
+edited. Compare/merge any new options yourself. An edited managed binary or
+defaults file is archived before replacement. An obsolete edited plugin
+manifest or binary is archived and removed from its active location, so a
+retired plugin cannot remain loaded. Edited INIs remain in place, including
+when their plugin is removed, allowing later reinstallation to reuse them.
+
+Archives retain their original relative layout under
+`.kw-install/preserved/<generation>/`. They survive upgrades and uninstall;
+setup reports each preserved path. These are backups, not additional active
+plugins. Nothing is removed from unrelated plugin directories merely because
+it is absent from the new release. A conflicting preservation destination
+stops the operation rather than overwriting an earlier backup.
 Before migrating a different manual installation, back up and remove its known
 KWNative files; setup deliberately refuses an unrecognized `winmm.dll` rather
 than guessing whether it is another loader. Unrelated plugins/files are kept.
@@ -68,11 +86,22 @@ That copy does not register managed ownership or an automatic uninstaller.
 
 Managed installations appear in Windows Installed Apps for the user running
 setup. Their uninstallers are also stored in the engine's `.kw-install/`
-directory. Close the game before uninstalling. Only owned, unchanged files are
-removed; user-modified configurations and unowned files remain. The small
-receipt/lock directory may remain for recovery and ownership history.
+directory. Close the game before uninstalling. Managed runtime files and plugin
+manifests are removed; edited versions are archived first. Modified INIs and
+unowned files remain. Shared files remain while another managed product owns
+them. The receipt/lock directory and preservation archives remain for recovery
+and ownership history.
 
-Setup journals file changes and publishes the installation receipt last.
+For silent uninstall, run the product's registered uninstaller:
+
+```bat
+"C:\Games\KanesWrath\RetailExe\1.2\.kw-install\uninstall-kw-suite.exe" /S
+```
+
+Setup verifies and stages the new payload before committing replacements,
+obsolete-file removals and preservation copies in one journaled transaction.
+It does not uninstall a working version first and leave it missing if the new
+payload cannot be installed. The installation receipt is published last.
 An interrupted file transaction is recovered before the next install/uninstall.
 Do not remove `.kw-install/` while an operation or recovery is pending. If an
 external program edits files during recovery, the installer stops instead of

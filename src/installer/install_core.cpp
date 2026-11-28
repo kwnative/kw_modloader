@@ -108,6 +108,22 @@ static void product_name(const std::string &name)
 {
     require(name == "kw-modloader" || name == "kw-suite", "unknown installer product");
 }
+static bool preserved_path(const std::string &name)
+{
+    const std::string prefix = ".kw-install/preserved/";
+    if (name.compare(0, prefix.size(), prefix))
+        return false;
+    const auto slash = name.find('/', prefix.size());
+    require(slash != std::string::npos && slash > prefix.size() &&
+                name.find_first_not_of("0123456789", prefix.size()) == slash,
+            "invalid preservation generation");
+    allowed(name.substr(slash + 1), true);
+    return true;
+}
+static bool internal_change(const std::string &name)
+{
+    return name == receipt_name || preserved_path(name);
+}
 fs::path engine_directory(const fs::path &selected)
 {
     auto root = fs::canonical(selected);
@@ -194,6 +210,17 @@ Receipt read_receipt(const fs::path &engine)
     }
     return receipt;
 }
+static void preserve_copy(Plan &plan, const std::string &name, const std::string &hash)
+{
+    require(plan.receipt.generation != UINT64_MAX, "installation generation exhausted");
+    const auto backup = ".kw-install/preserved/" + std::to_string(plan.receipt.generation + 1) + '/' + name;
+    require(preserved_path(backup), "invalid preservation destination");
+    const auto current = digest(safe(plan.engine, backup, true));
+    require(current.empty() || current == hash, "preserved file already exists with different contents: " + backup);
+    if (current.empty())
+        plan.changes.push_back({backup, {}, hash, safe(plan.engine, name)});
+    plan.retained.push_back(backup);
+}
 static void release_removed(Plan &plan, const std::string &product, const std::set<std::string> &wanted)
 {
     for (auto it = plan.receipt.files.begin(); it != plan.receipt.files.end();) {
@@ -207,8 +234,16 @@ static void release_removed(Plan &plan, const std::string &product, const std::s
         const auto hash = digest(safe(plan.engine, entry.file.name));
         if (hash == entry.file.hash)
             plan.changes.push_back({entry.file.name, hash, {}, {}});
-        else if (!hash.empty())
-            plan.retained.push_back(entry.file.name);
+        else if (!hash.empty()) {
+            if (path_key(fs::u8path(entry.file.name).extension().u8string()) == ".INI")
+                plan.retained.push_back(entry.file.name);
+            else {
+                // An edited manifest can keep an obsolete plugin active. Keep
+                // the user's contents outside the loader's search directory.
+                preserve_copy(plan, entry.file.name, hash);
+                plan.changes.push_back({entry.file.name, hash, {}, {}});
+            }
+        }
         it = plan.receipt.files.erase(it);
     }
 }
@@ -258,8 +293,9 @@ Plan plan_install(const fs::path &payload, const fs::path &selected, const std::
             plan.retained.push_back(destination);
             continue;
         }
-        require(current.empty() || (owned != plan.receipt.files.end() && current == owned->second.file.hash),
-                "refusing to replace an unowned or edited file: " + destination);
+        require(current.empty() || owned != plan.receipt.files.end(), "refusing to replace an unowned file: " + destination);
+        if (!current.empty() && current != owned->second.file.hash)
+            preserve_copy(plan, destination, current);
         Entry entry{{destination, record.hash, record.size}, {product}};
         if (owned != plan.receipt.files.end())
             entry.owners.insert(owned->second.owners.begin(), owned->second.owners.end());
@@ -422,9 +458,11 @@ static void recover_locked(const fs::path &engine)
         valid_hash(change.before, true);
         valid_hash(change.after, true);
         require(paths.insert(path_key(change.path)).second, "duplicate recovery destination");
-        if (change.path != receipt_name)
+        const bool archived = preserved_path(change.path);
+        require(!archived || (change.before.empty() && !change.after.empty()), "invalid preserved-file recovery operation");
+        if (!internal_change(change.path))
             allowed(change.path, true);
-        (void)safe(engine, change.path, change.path == receipt_name);
+        (void)safe(engine, change.path, internal_change(change.path));
         changes.push_back(std::move(change));
     }
     require(changes.back().path == receipt_name && !changes.back().after.empty(), "receipt must be the recovery commit marker");
@@ -434,7 +472,7 @@ static void recover_locked(const fs::path &engine)
     }
     for (size_t i = changes.size(); i-- > 0;) {
         const auto &change = changes[i];
-        const auto destination = safe(engine, change.path, change.path == receipt_name);
+        const auto destination = safe(engine, change.path, internal_change(change.path));
         const auto current = digest(destination);
         if (current == change.before)
             continue;
@@ -475,7 +513,7 @@ void apply(const Plan &input)
     journal << "{\"schema\":\"kw-install-transaction.v1\",\"changes\":[";
     for (size_t i = 0; i < changes.size(); ++i) {
         const auto &change = changes[i];
-        const auto destination = safe(engine, change.path, change.path == receipt_name);
+        const auto destination = safe(engine, change.path, internal_change(change.path));
         require(digest(destination) == change.before, "installation changed after planning: " + change.path);
         if (!change.before.empty()) {
             const auto backup = directory / ("old-" + std::to_string(i));
@@ -499,7 +537,7 @@ void apply(const Plan &input)
     try {
         for (size_t i = 0; i < changes.size(); ++i) {
             const auto &change = changes[i];
-            const auto destination = safe(engine, change.path, change.path == receipt_name);
+            const auto destination = safe(engine, change.path, internal_change(change.path));
             require(digest(destination) == change.before, "installation changed during commit");
             if (change.after.empty())
                 fs::remove(destination);

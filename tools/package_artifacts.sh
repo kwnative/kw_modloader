@@ -31,30 +31,29 @@ done
 work=$(mktemp -d "$dist/.$name.XXXXXXXX")
 mkdir -p "$work/archive/runtime"
 cp -a -- "$payload/." "$work/archive/runtime/"
-cp -- "$setup" "$work/archive/$product-setup.exe"
-cp -- "$setup.installer-info" "$work/archive/INSTALLER-INFO.txt"
+cp -- "$setup" "$work/$name-setup.exe"
 "${KWMOD_INSTALL_VERIFIER:-$root/build/host/kw_install}" verify --payload "$work/archive/runtime"
 [[ $(sha256sum "$work/archive/runtime/bundle-manifest.json" | cut -d' ' -f1) == "$payload_hash" && \
-   $(sha256sum "$work/archive/$product-setup.exe" | cut -d' ' -f1) == "$setup_hash" ]] || { echo 'Installer and runtime payload do not match' >&2; exit 1; }
+   $(sha256sum "$work/$name-setup.exe" | cut -d' ' -f1) == "$setup_hash" ]] || { echo 'Installer and runtime payload do not match' >&2; exit 1; }
 cp -- "$info" "$work/archive/BUILD-INFO.txt"
 cat > "$work/archive/README-install.txt" <<'EOF'
-Run the enclosed kw-suite-setup.exe or kw-modloader-setup.exe to detect/select
-the game and install or upgrade this release. The identical installer is also
-available as a standalone release asset.
+This archive contains the runtime for manual installation. For automatic
+installation, detection, managed upgrades and uninstall, download the separate
+*-setup.exe release asset. No installer is included in this ZIP.
 
 Manual installation: copy runtime/ contents into the directory containing
 cnc3ep1.dat (normally RetailExe/1.2). Preserve customized plugin INIs/manifests.
 Do not overwrite an unrelated winmm.dll. Under Wine, native-first winmm
 loading must be enabled for the game; setup can configure it in that prefix.
 
-The installer uninstaller is stored under RetailExe/1.2/.kw-install/ and is
-also registered in Windows Installed Apps for the user who ran setup.
+Manual copies create no installation receipt or automatic uninstaller.
+If you use the separate setup EXE, its uninstaller is stored under
+RetailExe/1.2/.kw-install/ and registered in Windows Installed Apps.
 Do not delete the installation receipt if you want managed upgrades/uninstall.
 Uninstall keeps edited settings, unowned files and other installed components.
 No game executables, maps, assets, SDK headers or import libraries are included.
 EOF
 (cd "$work/archive" && zip -q -r "$work/$name-windows-x86.zip" .)
-cp -- "$work/archive/$product-setup.exe" "$work/$name-setup.exe"
 cp -- "$sources" "$work/$name-sources.tar.gz"
 cp -- "$info" "$work/$name-build-info.txt"
 (cd "$work" && sha256sum "$name-windows-x86.zip" "$name-setup.exe" "$name-sources.tar.gz" "$name-build-info.txt" > "$name-SHA256SUMS")
