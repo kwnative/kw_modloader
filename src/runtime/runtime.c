@@ -12,7 +12,7 @@ struct loaded_plugin {
     HMODULE module;
     const struct kwf_plugin *api;
     struct kwf_context context;
-    uint32_t state, index;
+    uint32_t state, index, early_probe_failed;
 };
 static struct kwf_manifest plugin_manifests[KWF_MAX_PLUGINS];
 static struct loaded_plugin loaded_plugins[KWF_MAX_PLUGINS];
@@ -388,6 +388,10 @@ static void activate_startup_phase(uint32_t phase)
         kwf_query_fn query;
         uint32_t prepare_result;
         p->index = i;
+        if (p->early_probe_failed) {
+            runtime_log_message(p, "early probe failed; plugin skipped");
+            continue;
+        }
         if (!dependencies_ready(i, 1)) {
             runtime_log_message(p, "dependency prepare failed; skipped");
             continue;
@@ -395,7 +399,8 @@ static void activate_startup_phase(uint32_t phase)
         if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, plugin_manifests[i].library, -1, library, 96) ||
             !join_directory_path(path, plugin_directory, library))
             continue;
-        p->module = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (!p->module)
+            p->module = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!p->module) {
             log_code(p, "DLL load failed, Win32 error", GetLastError());
             continue;
@@ -460,11 +465,50 @@ static void activate_startup_phase(uint32_t phase)
     startup_phase = 3;
     runtime_log_message(NULL, "phase complete; modules retained until process exit");
 }
+static void run_early_probes(void)
+{
+    wchar_t path[MAX_PATH], library[96];
+    /* Phase zero denies patch reservations and service publication. */
+    startup_phase = 0;
+    for (uint32_t k = 0; k < planned_count; ++k) {
+        uint32_t i = planned_order[k];
+        struct loaded_plugin *p = &loaded_plugins[i];
+        kwf_query_fn query;
+        kwf_early_probe_fn probe;
+        if (!plugin_manifests[i].early_probe) continue;
+        p->index = i;
+        p->early_probe_failed = 1;
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, plugin_manifests[i].library, -1, library, 96) ||
+            !join_directory_path(path, plugin_directory, library) ||
+            !(p->module = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH))) {
+            runtime_log_message(p, "early probe library unavailable; plugin will be skipped");
+            continue;
+        }
+        query = (kwf_query_fn)(uintptr_t)GetProcAddress(p->module, "KwPluginQuery");
+        p->api = query ? query() : NULL;
+        probe = (kwf_early_probe_fn)(uintptr_t)GetProcAddress(p->module, "KwPluginEarlyProbe");
+        if (!kwf_descriptor_valid(&plugin_manifests[i], p->api, process_role) || !probe) {
+            runtime_log_message(p, "early probe unavailable or incompatible; plugin will be skipped");
+            continue;
+        }
+        p->context = (struct kwf_context){sizeof(struct kwf_context), KWF_ABI_MAJOR, KWF_ABI_MINOR, process_role,
+                                          (uintptr_t)loader_module, (uintptr_t)p->module, (uintptr_t)game_image,
+                                          game_image_size, (const uint16_t *)runtime_root_directory,
+                                          (const uint16_t *)plugin_directory, &host, p};
+        if (probe(&p->context) != KWF_OK) {
+            runtime_log_message(p, "early probe rejected; plugin will be skipped");
+            continue;
+        }
+        p->early_probe_failed = 0;
+        runtime_log_message(p, "early probe complete; normal startup retained");
+    }
+}
 static BOOL CALLBACK activate_early(PINIT_ONCE once, PVOID argument, PVOID *context)
 {
     (void)once;
     (void)argument;
     (void)context;
+    run_early_probes();
     activate_startup_phase(KWF_STARTUP_EARLY);
     early_complete = 1;
     return TRUE;

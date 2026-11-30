@@ -36,6 +36,23 @@ int main(int argc, char **argv)
             }
             kw_startup_binding binding{};
             require(kw_startup_find(image.data(), image.size(), base, &binding), "unique CRT/WinMain startup binding missing");
+            if (std::string(argv[n]).find("kw_fixture_detoured") != std::string::npos) {
+                require(binding.entry_detoured && binding.crt_entry && binding.cookie_target, "synthetic detoured fixture was not recognized");
+                std::cout << argv[n] << " synthetic detoured CRT binding PASS\n";
+                continue;
+            }
+            require(!binding.entry_detoured && binding.crt_entry && binding.cookie_target == binding.entry_target, "incorrect standard binding");
+            image[binding.entry_call] = 0xe9;
+            kw_startup_binding fallback{};
+            require(kw_startup_find(image.data(), image.size(), base, &fallback) && fallback.entry_detoured &&
+                        fallback.crt_entry == binding.crt_entry && fallback.cookie_target == binding.cookie_target &&
+                        fallback.main_call == binding.main_call,
+                    "detoured entry fallback not uniquely identified");
+            image[fallback.crt_entry] ^= 1;
+            kw_startup_binding invalid_fallback{};
+            require(!kw_startup_find(image.data(), image.size(), base, &invalid_fallback), "unsupported CRT trampoline accepted");
+            image[fallback.crt_entry] ^= 1;
+            image[binding.entry_call] = 0xe8;
             auto original = image[binding.main_call];
             image[binding.main_call] = 0x90;
             kw_startup_binding ignored{};

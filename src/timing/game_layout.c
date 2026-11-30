@@ -805,6 +805,30 @@ BOOL resolve_game_pacing_wait(const GameLayout *game, GamePacingWait *out_wait)
     return TRUE;
 }
 
+BOOL resolve_game_pacing_wait_standalone(u8 *module, size_t available, GamePacingWait *out_wait)
+{
+    IMAGE_NT_HEADERS32 *nt;
+    GamePacingWait wait;
+    u32 nt_offset, previous, timer_target;
+    if (!module || !out_wait || available < sizeof(IMAGE_DOS_HEADER)) return FALSE;
+    nt_offset = load_u32(module + 60);
+    if (nt_offset > available || available - nt_offset < sizeof(IMAGE_NT_HEADERS32) ||
+        !get_nt_headers(module, &nt) || nt->OptionalHeader.SizeOfImage > available ||
+        (uintptr_t)module > UINTPTR_MAX - nt->OptionalHeader.SizeOfImage ||
+        !find_unique_signature(module, nt, g_pacing_wait_pattern, ARRAY_COUNT(g_pacing_wait_pattern), &wait.loop) ||
+        !read_absolute_rva(module, nt->OptionalHeader.SizeOfImage, wait.loop + 4u, &wait.sleep_import) ||
+        !read_absolute_rva(module, nt->OptionalHeader.SizeOfImage, wait.loop + 17u, &previous) ||
+        load_u32(module + wait.loop + 27u) != (u32)(uintptr_t)(module + previous) ||
+        !section_for_span(nt, wait.sleep_import, sizeof(u32), IMAGE_SCN_MEM_READ) ||
+        section_for_span(nt, wait.sleep_import, sizeof(u32), IMAGE_SCN_MEM_EXECUTE) ||
+        !section_for_span(nt, previous, sizeof(u32), IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE) ||
+        !decode_relative_target(module, nt->OptionalHeader.SizeOfImage, wait.loop + 8u, 0xe8, &timer_target) ||
+        !section_for_span(nt, timer_target, 1u, IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE)) return FALSE;
+    wait.instruction = wait.loop + 2u;
+    *out_wait = wait;
+    return TRUE;
+}
+
 const char *game_resolve_stage_name(GameResolveStage stage)
 {
     switch (stage) {

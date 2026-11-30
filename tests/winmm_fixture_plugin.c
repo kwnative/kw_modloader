@@ -8,7 +8,21 @@
 #ifndef KWF_FIXTURE_EARLY
 #define KWF_FIXTURE_EARLY 0
 #endif
-static uint32_t prepared, activated, role;
+static uint32_t prepared, activated, role, probed;
+KWF_EXPORT uint32_t KWF_CALL KwPluginEarlyProbe(const struct kwf_context *context)
+{
+    typedef int(__cdecl * Ready)(void);
+    Ready ready = (Ready)(uintptr_t)GetProcAddress((HMODULE)context->game_image, "KwFixtureGlobalsReady");
+    const unsigned char before = 0, after = 1;
+    if (KWF_FIXTURE_EARLY || !ready || ready() ||
+        context->host->reserve(context->owner, context->game_image, 1) != KWF_BAD_PHASE ||
+        context->host->write(context->owner, context->game_image, &before, &after, 1) != KWF_BAD_PHASE ||
+        context->host->restore(context->owner, context->game_image, 1) != KWF_BAD_PHASE ||
+        context->host->publish(context->owner, "fixture.probe", 1, context) != KWF_BAD_PHASE)
+        return KWF_ERROR;
+    ++probed;
+    return KWF_OK;
+}
 static uint32_t KWF_CALL prepare(const struct kwf_context *context)
 {
     typedef int(__cdecl * Ready)(void);
@@ -21,11 +35,9 @@ static uint32_t KWF_CALL prepare(const struct kwf_context *context)
         return KWF_ERROR;
     /* Explicit managed startup runs all phases after our fixture globals,
      * matching the pre-existing injector API. Automatic early is before globals. */
-    if (!KWF_FIXTURE_EARLY && context->role != KWF_ROLE_HEADLESS && !ready())
+    if (!KWF_FIXTURE_EARLY && (probed != 1 || (context->role != KWF_ROLE_HEADLESS && !ready())))
         return KWF_ERROR;
     if (KWF_FIXTURE_EARLY && ready())
-        return KWF_ERROR;
-    if (KWF_FIXTURE_EARLY && GetModuleHandleW(L"kw_fixture_normal.dll"))
         return KWF_ERROR;
     role = context->role;
     ++prepared;

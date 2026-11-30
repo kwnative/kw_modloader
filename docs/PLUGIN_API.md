@@ -44,6 +44,21 @@ engine objects that have not been initialized. An early plugin cannot declare
 `requires` or `after` on a normal-phase plugin; normal plugins may depend on early
 plugins. The public plugin ABI is unchanged.
 
+If another loader has already redirected the executable's entry call, the
+loader may use a separately validated CRT entry boundary. It leaves the existing
+redirect in place and runs the early phase only after confirming that the game
+security cookie is initialized. Unsupported or ambiguous layouts fail closed;
+plugins must not assume that the fallback is available for every external loader.
+
+A normal-phase plugin may opt into `early_probe=1` and export
+`KwPluginEarlyProbe(const struct kwf_context *)`. The loader calls it outside
+`DllMain`, before engine globals, and retains the same DLL for normal prepare
+and activation. The probe is for read-only detection; patch reservation,
+writing and service publication are unavailable in this phase. A missing,
+invalid or failed probe prevents that plugin from starting. Older loaders do
+not recognize this manifest field, so update the loader together with plugins
+that request it. Do not combine `early_probe=1` with `startup=early`.
+
 The WinMM constructor only arms the startup callbacks. Runtime and plugin loading
 take place outside the Windows loader lock. An explicit managed
 `KwFrameworkStart(role)` runs both phases immediately, preserving launcher-controlled

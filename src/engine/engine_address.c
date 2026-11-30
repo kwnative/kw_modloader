@@ -42,6 +42,9 @@ static struct {
     uint32_t prefix_order[ENGINE_COUNT], prefix_count;
     int ready;
 } engine;
+/* Used only to select an exact byte for candidate search; it does not cache
+ * code locations or replace the full masked/uniqueness checks. */
+static size_t engine_byte_frequency[256];
 static void engine_index_prefixes(void)
 {
     engine.prefix_count = 0;
@@ -149,11 +152,32 @@ static int engine_masked(const unsigned char *actual, const unsigned char *bytes
 static uint32_t engine_unique_pattern(const struct engine_symbol *symbol)
 {
     uint32_t i, found = 0;
-    size_t first = 0;
-    while (first < symbol->length && !symbol->mask[first])
-        ++first;
-    if (first == symbol->length)
-        return 0;
+    size_t first = symbol->length;
+    for (size_t j = 0; j < symbol->length; ++j)
+        if (symbol->mask[j] == 0xff &&
+            (first == symbol->length || engine_byte_frequency[symbol->bytes[j]] < engine_byte_frequency[symbol->bytes[first]]))
+            first = j;
+    /* A partial mask cannot serve as an exact memchr anchor. */
+    if (first == symbol->length) {
+        first = 0;
+        while (first < symbol->length && !symbol->mask[first])
+            ++first;
+        if (first == symbol->length)
+            return 0;
+        for (i = 0; i < engine.section_count; ++i) {
+            const struct engine_section *section = &engine.sections[i];
+            if ((section->flags & 0x60000000U) != 0x60000000U || section->size < symbol->length)
+                continue;
+            for (size_t at = 0; at <= section->size - symbol->length; ++at) {
+                if (!engine_masked(engine.image + section->start + at, symbol->bytes, symbol->mask, symbol->length))
+                    continue;
+                if (found)
+                    return 0;
+                found = section->start + (uint32_t)at;
+            }
+        }
+        return found;
+    }
     for (i = 0; i < engine.section_count; ++i) {
         const struct engine_section *s = &engine.sections[i];
         size_t offset = 0, limit;
@@ -176,6 +200,26 @@ static uint32_t engine_unique_pattern(const struct engine_symbol *symbol)
         }
     }
     return found;
+}
+
+/* The pacing plugin replaces the indirect Sleep call in this loop with a
+ * relative call followed by NOP. Keep its other bytes and uniqueness checks:
+ * this is address discovery only, and patch-site validation remains strict. */
+static uint32_t engine_patched_pacing_wait(const struct engine_symbol *symbol)
+{
+    unsigned char mask[25];
+    struct engine_symbol alternate;
+    uint32_t at;
+    if (symbol->reference != 0x5844b2U || symbol->kind != ENGINE_PATTERN_SELF || symbol->length != sizeof(mask))
+        return 0;
+    alternate = *symbol;
+    memcpy(mask, symbol->mask, sizeof(mask));
+    memset(mask + 2, 0, 6);
+    alternate.mask = mask;
+    at = engine_unique_pattern(&alternate);
+    if (!at || engine.image[at + 2] != 0xe8 || engine.image[at + 7] != 0x90)
+        return 0;
+    return at;
 }
 static int engine_string(uint32_t at, const char *expected)
 {
@@ -363,6 +407,14 @@ int kwengine_resolve(const void *image, size_t available, struct kwengine_resolu
         if (!engine_mapped_readable(b + out->start, out->size))
             out->flags = 0;
     }
+    memset(engine_byte_frequency, 0, sizeof(engine_byte_frequency));
+    for (i = 0; i < engine.section_count; ++i) {
+        const struct engine_section *section = &engine.sections[i];
+        if ((section->flags & 0x60000000U) != 0x60000000U)
+            continue;
+        for (uint32_t at = 0; at < section->size; ++at)
+            ++engine_byte_frequency[engine.image[section->start + at]];
+    }
     status->image_size = (uint32_t)engine.size;
     status->expected = ENGINE_COUNT;
     for (pass = 0; pass < 2; ++pass)
@@ -384,7 +436,7 @@ int kwengine_resolve(const void *image, size_t available, struct kwengine_resolu
                     if (s->kind == ENGINE_VIRTUAL)
                         value = engine_u32(b + value - engine.base);
                 }
-            } else if (s->length && (at = engine_unique_pattern(s)) != 0) {
+            } else if (s->length && ((at = engine_unique_pattern(s)) != 0 || (at = engine_patched_pacing_wait(s)) != 0)) {
                 if (s->kind == ENGINE_PATTERN_SELF)
                     value = engine.base + at + s->offset;
                 else if (s->offset + 4 <= s->length) {

@@ -99,6 +99,12 @@ test-prefix-index:
 	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -I"$(REPO_ROOT)/include" \
 	    "$(REPO_ROOT)/tests/test_engine_prefix_index.c" -o "$(OUT_DIR)/tests/test_engine_prefix_index"
 	"$(OUT_DIR)/tests/test_engine_prefix_index"
+.PHONY: test-pattern-anchor
+test-pattern-anchor:
+	@mkdir -p "$(OUT_DIR)/tests"
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -I"$(REPO_ROOT)/include" \
+	    "$(REPO_ROOT)/tests/test_engine_pattern_anchor.c" -o "$(OUT_DIR)/tests/test_engine_pattern_anchor"
+	"$(OUT_DIR)/tests/test_engine_pattern_anchor"
 test-hook-context:
 	@mkdir -p "$(OUT_DIR)/tests"
 	$(CC) -m32 -std=c11 -O2 -Wall -Wextra -Werror -I"$(REPO_ROOT)/tests/platform" -I"$(REPO_ROOT)/include" "$(REPO_ROOT)/tests/test_hook_context.c" -o "$(OUT_DIR)/tests/test_hook_context"
@@ -173,12 +179,33 @@ test-startup:
 	$(HOST_CXX) $(HOST_CXXFLAGS) "$(REPO_ROOT)/tests/test_startup_binding.cpp" -o "$(OUT_DIR)/tests/test_startup_binding"
 	$(if $(ENGINE_IMAGES),"$(OUT_DIR)/tests/test_startup_binding" $(ENGINE_IMAGES),@echo 'Set ENGINE_IMAGES for private executable compatibility checks.')
 
+.PHONY: test-crt-fallback-i386
+test-crt-fallback-i386:
+	@mkdir -p "$(OUT_DIR)/tests"
+	$(CC) -m32 -msse2 -std=c11 -O2 -Wall -Wextra -Werror -fno-pie -no-pie -I"$(REPO_ROOT)/tests/platform/startup" \
+	    "$(REPO_ROOT)/tests/test_crt_fallback_i386.c" -o "$(OUT_DIR)/tests/test_crt_fallback_i386"
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386"
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" uninitialized
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" bad-complement
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" bad-layout
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" duplicate-cookie
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" rollback
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" rollback-after-write
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" rollback-crt-after-write
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" state-allocation-fails
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" trampoline-allocation-fails
+	qemu-i386 "$(OUT_DIR)/tests/test_crt_fallback_i386" os-without-sse
+	qemu-i386 -cpu qemu32 "$(OUT_DIR)/tests/test_crt_fallback_i386"
+
 .PHONY: startup-windows-test
-startup-windows-test: all $(OUT_DIR)/tests/startup/kw_fixture.exe $(OUT_DIR)/tests/startup/plugins/kw_fixture_early.dll $(OUT_DIR)/tests/startup/plugins/kw_fixture_normal.dll
+startup-windows-test: all $(OUT_DIR)/tests/startup/kw_fixture.exe $(OUT_DIR)/tests/startup/kw_fixture_detoured.exe $(OUT_DIR)/tests/startup/plugins/kw_fixture_early.dll $(OUT_DIR)/tests/startup/plugins/kw_fixture_normal.dll
 	cp "$(BIN_DIR)/winmm.dll" "$(BIN_DIR)/kw_runtime.dll" "$(BIN_DIR)/kw_engine.dll" "$(OUT_DIR)/tests/startup/"
 	@printf 'id=fixture-early\nlibrary=kw_fixture_early.dll\nenabled=1\nroles=any\nabi=1\nstartup=early\n' > "$(OUT_DIR)/tests/startup/plugins/early.kwplugin"
-	@printf 'id=fixture-normal\nlibrary=kw_fixture_normal.dll\nenabled=1\nroles=any\nabi=1\nrequires=fixture-early\n' > "$(OUT_DIR)/tests/startup/plugins/normal.kwplugin"
+	@printf 'id=fixture-normal\nlibrary=kw_fixture_normal.dll\nenabled=1\nroles=any\nabi=1\nrequires=fixture-early\nearly_probe=1\n' > "$(OUT_DIR)/tests/startup/plugins/normal.kwplugin"
 $(OUT_DIR)/tests/startup/kw_fixture.exe: $(REPO_ROOT)/tests/winmm_fixture.c $(REPO_ROOT)/tests/winmm_fixture_entry.S
+	@mkdir -p "$(@D)"
+	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(EXE_FLAGS) -nostartfiles -Wl,-e,_kw_fixture_entry $^ -lwinmm -o "$@"
+$(OUT_DIR)/tests/startup/kw_fixture_detoured.exe: $(REPO_ROOT)/tests/winmm_fixture.c $(REPO_ROOT)/tests/winmm_fixture_detoured_entry.S
 	@mkdir -p "$(@D)"
 	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(EXE_FLAGS) -nostartfiles -Wl,-e,_kw_fixture_entry $^ -lwinmm -o "$@"
 $(OUT_DIR)/tests/startup/plugins/kw_fixture_early.dll: $(REPO_ROOT)/tests/winmm_fixture_plugin.c

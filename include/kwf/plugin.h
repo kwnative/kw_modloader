@@ -57,6 +57,10 @@ struct kwf_plugin {
     /* No unload callback: hooked code remains resident until process exit. */
 };
 typedef const struct kwf_plugin *(KWF_CALL *kwf_query_fn)(void);
+/* Optional export KwPluginEarlyProbe, requested by a normal-phase manifest.
+ * Called outside DllMain before CRT constructors; read-only detection only.
+ * Return KWF_OK to proceed. Other results prevent the plugin's later prepare. */
+typedef uint32_t(KWF_CALL *kwf_early_probe_fn)(const struct kwf_context *context);
 /* The only mandatory plugin export. Query/prepare must not change game memory;
  * DllMain must not install hooks, load modules, start threads or perform IO. */
 KWF_EXPORT const struct kwf_plugin *KWF_CALL KwPluginQuery(void);

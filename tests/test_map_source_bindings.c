@@ -387,6 +387,20 @@ int main(int argc, char **argv)
     memset(&fog, 0xff, sizeof(fog));
     assert(!kwengine_object_fog_sources(&fog) && !memcmp(&fog, &fog_zero, sizeof(fog)));
     ready(image, size);
+    {
+        unsigned char *wait = (unsigned char *)kwengine_va(0x5844b2U);
+        unsigned char original[6];
+        memcpy(original, wait + 2, sizeof(original));
+        memcpy(wait + 2, "\xe8\x12\x34\x56\x78\x90", 6);
+        ready(image, size);
+        assert(kwengine_va(0x5844b2U) == (uintptr_t)wait);
+        assert(!kwengine_patch_site_valid((uintptr_t)wait, 8));
+        wait[7] = 0xcc;
+        denied(image, size);
+        memcpy(wait + 2, original, sizeof(original));
+        ready(image, size);
+        puts("PASS pacing call compatibility and strict patch guard");
+    }
     lobby_ui_bindings();
     assert(kwengine_map_sources(&bindings));
     printf("resolved holder=%08x map-vtable=%08x ghost-global=%08x manager-vtable=%08x ghost-vtable=%08x\n", bindings.authored_holder,

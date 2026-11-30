@@ -15,7 +15,7 @@ struct kwf_manifest {
     char id[KWF_ID_SIZE], library[96];
     char required_plugins[KWF_MAX_DEPENDENCIES][KWF_ID_SIZE];
     char after[KWF_MAX_DEPENDENCIES][KWF_ID_SIZE];
-    uint32_t enabled, roles, dependency_count, after_count, startup;
+    uint32_t enabled, roles, dependency_count, after_count, startup, early_probe;
 };
 int kwf_manifest_parse(const char *text, size_t size, struct kwf_manifest *out);
 /* Returns false for missing/disabled dependencies, duplicate IDs/libraries or

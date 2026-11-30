@@ -88,6 +88,10 @@ int kwf_manifest_parse(const char *text, size_t size, struct kwf_manifest *out)
                 out->startup = KWF_STARTUP_EARLY;
             else
                 return 0;
+        } else if (!strcmp(key, "early_probe")) {
+            bit = 256;
+            if (strcmp(value, "0") && strcmp(value, "1")) return 0;
+            out->early_probe = (uint32_t)(*value == '1');
         } else if (!strcmp(key, "requires") || !strcmp(key, "after")) {
             int optional = !strcmp(key, "after");
             char (*names)[KWF_ID_SIZE] = optional ? out->after : out->required_plugins;
@@ -117,7 +121,7 @@ int kwf_manifest_parse(const char *text, size_t size, struct kwf_manifest *out)
             return 0;
         fields |= bit;
     }
-    return (fields & 31U) == 31U;
+    return (fields & 31U) == 31U && !(out->early_probe && out->startup == KWF_STARTUP_EARLY);
 }
 uint32_t kwf_plan_available(const struct kwf_manifest *items, uint32_t count, uint32_t *order)
 {

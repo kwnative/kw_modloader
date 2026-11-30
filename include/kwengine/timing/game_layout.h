@@ -146,6 +146,9 @@ typedef struct GamePacingWait {
     u32 sleep_import; /* in-image IAT slot, not its external API target */
 } GamePacingWait;
 BOOL resolve_game_pacing_wait(const GameLayout *game, GamePacingWait *out_wait);
+/* Resolve only the validated stock wait loop, without requiring unrelated
+ * rendering or simulation bindings to remain unmodified by other plugins. */
+BOOL resolve_game_pacing_wait_standalone(u8 *module, size_t available, GamePacingWait *out_wait);
 
 /* Optional discovery diagnostics contain no process-global mutable state. */
 typedef enum GameResolveStage {
