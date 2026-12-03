@@ -218,3 +218,10 @@ $(OUT_DIR)/tests/startup/test_winmm_forwarding.exe: $(REPO_ROOT)/tests/test_winm
 	@mkdir -p "$(@D)"
 	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(EXE_FLAGS) "$<" -lwinmm -o "$@"
 startup-windows-test: $(OUT_DIR)/tests/startup/test_winmm_forwarding.exe
+
+.PHONY: test-rtti-search
+test-rtti-search:
+	@mkdir -p "$(OUT_DIR)/tests"
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -I"$(REPO_ROOT)/include" \
+	    "$(REPO_ROOT)/tests/test_engine_rtti_search.c" -o "$(OUT_DIR)/tests/test_engine_rtti_search"
+	"$(OUT_DIR)/tests/test_engine_rtti_search"

@@ -3,6 +3,7 @@
  */
 #define KWENGINE_USE_RUNTIME_RESOLVER
 #include <kwengine/engine_address.h>
+#include <stdlib.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -149,14 +150,91 @@ static int engine_masked(const unsigned char *actual, const unsigned char *bytes
             return 0;
     return 1;
 }
-static uint32_t engine_unique_pattern(const struct engine_symbol *symbol)
+/* Candidate offsets exist only during read-only discovery. Full masks and
+ * section boundaries are still checked at every hit; nothing survives resolve. */
+static uint32_t *engine_anchor_storage;
+static const uint32_t *engine_anchor_records[256];
+static void engine_anchor_clear(void)
 {
-    uint32_t i, found = 0;
+    free(engine_anchor_storage);
+    engine_anchor_storage = NULL;
+    memset(engine_anchor_records, 0, sizeof(engine_anchor_records));
+}
+static size_t engine_exact_anchor(const struct engine_symbol *symbol)
+{
     size_t first = symbol->length;
     for (size_t j = 0; j < symbol->length; ++j)
         if (symbol->mask[j] == 0xff &&
             (first == symbol->length || engine_byte_frequency[symbol->bytes[j]] < engine_byte_frequency[symbol->bytes[first]]))
             first = j;
+    return first;
+}
+static void engine_anchor_build(const unsigned char requested[256], size_t budget)
+{
+    unsigned char considered[256] = {0}, selected[256] = {0};
+    size_t capacity = budget / sizeof(uint32_t), words = 0;
+    engine_anchor_clear();
+    /* Prefer compact rare-byte lists. Expensive/unselected bytes retain memchr.
+     * Store each section's hit count followed by its offsets, preserving even
+     * overlapping/unsorted section semantics without a per-hit section index. */
+    for (unsigned pass = 0; pass < 256; ++pass) {
+        unsigned best = 256;
+        for (unsigned byte = 0; byte < 256; ++byte)
+            if (requested[byte] && !considered[byte] && (best == 256 || engine_byte_frequency[byte] < engine_byte_frequency[best]))
+                best = byte;
+        if (best == 256)
+            break;
+        considered[best] = 1;
+        if (engine.section_count > capacity || engine_byte_frequency[best] > capacity - engine.section_count)
+            continue;
+        size_t cost = engine_byte_frequency[best] + engine.section_count;
+        if (cost > capacity - words)
+            continue;
+        selected[best] = 1;
+        words += cost;
+    }
+    if (!words || !(engine_anchor_storage = malloc(words * sizeof(*engine_anchor_storage))))
+        return;
+    uint32_t *out = engine_anchor_storage, *end = out + words;
+    for (unsigned byte = 0; byte < 256; ++byte) {
+        if (!selected[byte])
+            continue;
+        engine_anchor_records[byte] = out;
+        size_t hits = 0;
+        for (uint32_t i = 0; i < engine.section_count; ++i) {
+            if (out == end)
+                goto changed;
+            uint32_t *count = out++;
+            *count = 0;
+            const struct engine_section *section = &engine.sections[i];
+            if ((section->flags & 0x60000000U) != 0x60000000U)
+                continue;
+            size_t at = 0;
+            while (at < section->size) {
+                const unsigned char *hit = memchr(engine.image + section->start + at, (unsigned char)byte, section->size - at);
+                if (!hit)
+                    break;
+                if (out == end || hits == engine_byte_frequency[byte])
+                    goto changed;
+                at = (size_t)(hit - (engine.image + section->start));
+                *out++ = section->start + (uint32_t)at;
+                ++*count;
+                ++hits;
+                ++at;
+            }
+        }
+        if (hits != engine_byte_frequency[byte])
+            goto changed;
+    }
+    return;
+changed:
+    /* Changed frequencies cannot overflow the buffer or publish partial lists. */
+    engine_anchor_clear();
+}
+static uint32_t engine_unique_pattern(const struct engine_symbol *symbol)
+{
+    uint32_t i, found = 0;
+    size_t first = engine_exact_anchor(symbol);
     /* A partial mask cannot serve as an exact memchr anchor. */
     if (first == symbol->length) {
         first = 0;
@@ -174,6 +252,26 @@ static uint32_t engine_unique_pattern(const struct engine_symbol *symbol)
                 if (found)
                     return 0;
                 found = section->start + (uint32_t)at;
+            }
+        }
+        return found;
+    }
+    const uint32_t *records = engine_anchor_records[symbol->bytes[first]];
+    if (records) {
+        for (i = 0; i < engine.section_count; ++i) {
+            const struct engine_section *section = &engine.sections[i];
+            uint32_t count = *records++;
+            for (uint32_t hit = 0; hit < count; ++hit) {
+                uint32_t position = *records++;
+                if (section->size < symbol->length || position < section->start + first)
+                    continue;
+                uint32_t at = position - (uint32_t)first;
+                if (at - section->start > section->size - symbol->length ||
+                    !engine_masked(engine.image + at, symbol->bytes, symbol->mask, symbol->length))
+                    continue;
+                if (found)
+                    return 0;
+                found = at;
             }
         }
         return found;
@@ -234,12 +332,22 @@ static uint32_t engine_rtti(const struct engine_symbol *symbol)
         const struct engine_section *s = &engine.sections[i];
         if (!(s->flags & 0x40000000U) || (s->flags & 0x20000000U) || s->size < n)
             continue;
-        for (j = 8; j + n <= s->size; ++j)
-            if (engine.image[s->start + j] == '.' && !memcmp(engine.image + s->start + j, symbol->name, n)) {
+        /* RTTI names are sparse among data bytes. Let the C runtime skip to
+         * each possible name instead of testing every byte for every type.
+         * Full name and duplicate checks remain authoritative. */
+        j = 8;
+        while (j <= s->size - n) {
+            const unsigned char *hit = memchr(engine.image + s->start + j, '.', s->size - n - j + 1U);
+            if (!hit)
+                break;
+            j = (uint32_t)(hit - (engine.image + s->start));
+            if (!memcmp(hit, symbol->name, n)) {
                 if (descriptor)
                     return 0;
                 descriptor = engine.base + s->start + j - 8U;
             }
+            ++j;
+        }
     }
     if (!descriptor)
         return 0;
@@ -249,7 +357,7 @@ static uint32_t engine_rtti(const struct engine_symbol *symbol)
             continue;
         for (j = 0; j + 20 <= s->size; j += 4) {
             const unsigned char *p = engine.image + s->start + j;
-            if (engine_u32(p) != 0 || engine_u32(p + 4) != symbol->argument || engine_u32(p + 8) != 0 || engine_u32(p + 12) != descriptor ||
+            if (engine_u32(p + 12) != descriptor || engine_u32(p) != 0 || engine_u32(p + 4) != symbol->argument || engine_u32(p + 8) != 0 ||
                 !engine_va_span(engine_u32(p + 16), 16))
                 continue;
             if (locator)
@@ -336,6 +444,7 @@ static uint32_t engine_named_data(const struct engine_symbol *symbol)
 }
 void kwengine_reset(void)
 {
+    engine_anchor_clear();
     memset(&engine, 0, sizeof(engine));
 }
 /* Alias/virtual discovery needs partial entries internally. Never publish
@@ -415,7 +524,18 @@ int kwengine_resolve(const void *image, size_t available, struct kwengine_resolu
         for (uint32_t at = 0; at < section->size; ++at)
             ++engine_byte_frequency[engine.image[section->start + at]];
     }
+    unsigned char requested[256] = {0};
+    for (index = 0; index < ENGINE_COUNT; ++index) {
+        const struct engine_symbol *symbol = &engine_symbols[index];
+        if (symbol->kind <= ENGINE_PATTERN_RELATIVE && symbol->length) {
+            size_t anchor = engine_exact_anchor(symbol);
+            if (anchor < symbol->length)
+                requested[symbol->bytes[anchor]] = 1;
+        }
+    }
+    engine_anchor_build(requested, 2U * 1024U * 1024U);
     status->image_size = (uint32_t)engine.size;
+
     status->expected = ENGINE_COUNT;
     for (pass = 0; pass < 2; ++pass)
         for (index = 0; index < ENGINE_COUNT; ++index) {
@@ -448,6 +568,7 @@ int kwengine_resolve(const void *image, size_t available, struct kwengine_resolu
             if (engine_va_span(value, 1))
                 engine.addresses[index] = value;
         }
+    engine_anchor_clear();
     for (index = 0; index < ENGINE_COUNT; ++index) {
         if (engine.addresses[index])
             ++status->resolved;

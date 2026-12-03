@@ -77,3 +77,6 @@ Preserve customized plugin INIs when upgrading. On Wine, select native-first
 Use `make install DESTDIR=/absolute/path/to/payload` to stage this component.
 `DESTDIR` and `BUNDLE_DIR` select dedicated payload directories, not live game directories. Native Windows build instructions
 remain future work; the compiler/output overrides are retained for that path.
+
+[Startup discovery](docs/STARTUP_DISCOVERY.md) describes the bounded transient
+search acceleration and its correctness/fallback checks.
