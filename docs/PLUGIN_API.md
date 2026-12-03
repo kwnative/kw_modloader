@@ -99,3 +99,11 @@ in the SDK. The built-in neutral read-only patch query is in `kwf/patch_query.h`
 See [the interaction contract](PLUGIN_INTERACTION.md).
 `mk/plugin.mk` supplies reusable build conventions and `KWMOD_SDK_ROOT`; it does
 not include or compile another component's implementation.
+
+## Optional patch tools
+
+`kwf.patch-tools`, major 1 (`<kwf/patch_tools.h>`), supplies verified reconstruction
+of registered patch spans, overlap enumeration, unique section-scoped PE searches,
+and multi-site reservation/apply/restore transactions. It uses the existing service
+lookup without changing ABI 1.0. See [Patch inspection and transactions](PATCH_TOOLS.md)
+for lifecycle restrictions, rollback reports and coexistence guarantees.

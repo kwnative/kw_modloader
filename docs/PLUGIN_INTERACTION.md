@@ -158,3 +158,12 @@ before activation; activation does not grow the table, and public broker calls
 copy metadata instead of exposing these internal pointers. Patch spans remain
 bounded by the existing per-record byte limit. Active records stay resident
 for process lifetime.
+
+## Multi-site installation and inspected images
+
+The optional `kwf.patch-tools` v1 service adds enumerated integrity records and
+verified reconstruction across multiple registered spans, plus section-scoped
+unique searches and transactional edits. It does not normalize unknown hooks or
+remove each plugin's semantic validation. Existing `kwf.patch-query` behavior is
+unchanged. See [PATCH_TOOLS.md](PATCH_TOOLS.md) before using reconstructed bytes or
+handling an incomplete rollback.

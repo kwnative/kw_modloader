@@ -52,7 +52,7 @@ test-selection-batches:
 	    "$(REPO_ROOT)/tests/test_selection_batches.c" -o "$(OUT_DIR)/tests/test_selection_batches.exe"
 LOADER_OBJECTS := $(call objects,src/loader/winmm.c src/loader/bootstrap.c src/loader/startup_gate.c)
 WINMM_DEF := $(OUT_DIR)/generated/winmm.def
-RUNTIME_OBJECTS := $(call objects,src/runtime/runtime.c src/core/core.c)
+RUNTIME_OBJECTS := $(call objects,src/runtime/runtime.c src/core/core.c src/core/patch_tools.c)
 EXAMPLE_OBJECTS := $(call objects,plugin_example/src/minimal.c)
 ENGINE_OBJECTS := $(call objects,src/engine/cache.c)
 CONFIG_OBJECTS := $(call objects,src/config/config.c)
@@ -218,6 +218,14 @@ $(OUT_DIR)/tests/startup/test_winmm_forwarding.exe: $(REPO_ROOT)/tests/test_winm
 	@mkdir -p "$(@D)"
 	$(WINDOWS_CC) $(CPPFLAGS) $(CFLAGS) $(EXE_FLAGS) "$<" -lwinmm -o "$@"
 startup-windows-test: $(OUT_DIR)/tests/startup/test_winmm_forwarding.exe
+
+.PHONY: test-patch-tools
+test-patch-tools:
+	@mkdir -p "$(OUT_DIR)/tests"
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -I"$(REPO_ROOT)/include" \
+	    "$(REPO_ROOT)/tests/test_patch_tools.c" "$(REPO_ROOT)/src/core/patch_tools.c" "$(REPO_ROOT)/src/core/core.c" \
+	    -o "$(OUT_DIR)/tests/test_patch_tools"
+	"$(OUT_DIR)/tests/test_patch_tools" $(PATCH_TEST_IMAGES)
 
 .PHONY: test-rtti-search
 test-rtti-search:

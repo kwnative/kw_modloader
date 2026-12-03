@@ -8,6 +8,7 @@
 #include "runtime.h"
 #include "../core/core.h"
 #include <kwf/patch_query.h>
+#include "../core/patch_tools.h"
 struct loaded_plugin {
     HMODULE module;
     const struct kwf_plugin *api;
@@ -201,6 +202,98 @@ static uint32_t KWF_CALL query_original(void *requester, uintptr_t address, uint
     return KWF_UNSUPPORTED;
 }
 static const struct kwf_patch_query patch_query = {sizeof(patch_query), 1, query_patch, query_original};
+static uint32_t tools_read_memory(void *context, uintptr_t address, void *bytes, uint32_t length)
+{
+    (void)context;
+    if (!address || !length || address > UINTPTR_MAX - length || !is_readable_span(address, length))
+        return KWF_ERROR;
+    memcpy(bytes, (void *)address, length);
+    return KWF_OK;
+}
+static uint32_t tools_write_memory(void *context, uintptr_t address, const void *expected, const void *replacement, uint32_t length)
+{
+    (void)context;
+    if (!is_readable_span(address, length))
+        return KWF_ERROR;
+    return protected_write(address, expected, replacement, length);
+}
+static const struct kwf_patch_memory tools_memory = {NULL, tools_read_memory, tools_write_memory};
+static uint32_t tools_gate(void *owner, uint32_t prepare)
+{
+    if ((prepare ? startup_phase != 1 : startup_phase < 1) || GetCurrentThreadId() != startup_thread_id)
+        return KWF_BAD_PHASE;
+    return plugin_owner_id(owner) ? KWF_OK : KWF_ERROR;
+}
+static uint32_t KWF_CALL tools_read(void *owner, uintptr_t address, uint32_t length, uint32_t view, void *bytes)
+{
+    uint32_t result = tools_gate(owner, 0);
+    if (result != KWF_OK)
+        return result;
+    EnterCriticalSection(&patch_registry_lock);
+    result = kwf_patch_read(&patch_registry, &tools_memory, address, length, view, bytes);
+    LeaveCriticalSection(&patch_registry_lock);
+    return result;
+}
+static uint32_t KWF_CALL tools_inspect(void *owner, uintptr_t address, uint32_t length, uint32_t index, struct kwf_patch_record *record)
+{
+    uint32_t result = tools_gate(owner, 0), provider = 0;
+    if (result != KWF_OK)
+        return result;
+    EnterCriticalSection(&patch_registry_lock);
+    result = kwf_patch_inspect(&patch_registry, &tools_memory, address, length, index, record, &provider);
+    if (result == KWF_OK) {
+        record->provider_id = plugin_manifests[provider - 1].id;
+        record->provider_state = loaded_plugins[provider - 1].state;
+    }
+    LeaveCriticalSection(&patch_registry_lock);
+    return result;
+}
+static uint32_t KWF_CALL tools_find(void *owner, const struct kwf_patch_search *search, struct kwf_patch_match *match)
+{
+    uint32_t result = tools_gate(owner, 0);
+    if (result != KWF_OK)
+        return result;
+    EnterCriticalSection(&patch_registry_lock);
+    result = kwf_patch_find_unique(&patch_registry, &tools_memory, search, match);
+    LeaveCriticalSection(&patch_registry_lock);
+    return result;
+}
+static uint32_t KWF_CALL tools_section(void *owner, const struct kwf_patch_image *image, uint32_t rva, uint32_t length, uint32_t required,
+                                       uint32_t forbidden, struct kwf_patch_section *section)
+{
+    uint32_t result = tools_gate(owner, 0);
+    if (result != KWF_OK)
+        return result;
+    EnterCriticalSection(&patch_registry_lock);
+    result = kwf_patch_section_find(&patch_registry, &tools_memory, image, rva, length, required, forbidden, section);
+    LeaveCriticalSection(&patch_registry_lock);
+    return result;
+}
+static uint32_t KWF_CALL tools_reserve(void *owner, const struct kwf_patch_edit *edits, uint32_t amount, struct kwf_patch_report *report)
+{
+    uint32_t result = tools_gate(owner, 1);
+    if (result != KWF_OK)
+        return result;
+    EnterCriticalSection(&patch_registry_lock);
+    result = kwf_patch_reserve_batch(&patch_registry, &tools_memory, plugin_owner_id(owner), edits, amount, report);
+    LeaveCriticalSection(&patch_registry_lock);
+    return result;
+}
+static uint32_t KWF_CALL tools_transact(void *owner, const struct kwf_patch_edit *edits, uint32_t amount, uint32_t operation,
+                                        struct kwf_patch_report *report)
+{
+    uint32_t result = tools_gate(owner, 0);
+    if (result != KWF_OK)
+        return result;
+    if (startup_phase < 2)
+        return KWF_BAD_PHASE;
+    EnterCriticalSection(&patch_registry_lock);
+    result = kwf_patch_transact(&patch_registry, &tools_memory, plugin_owner_id(owner), edits, amount, operation, report);
+    LeaveCriticalSection(&patch_registry_lock);
+    return result;
+}
+static const struct kwf_patch_tools patch_tools = {sizeof(patch_tools), KWF_PATCH_TOOLS_VERSION, tools_read,    tools_inspect,
+                                                   tools_find,          tools_section,           tools_reserve, tools_transact};
 static const void *KWF_CALL find_plugin_service(void *owner, const char *id, uint32_t major)
 {
     uint32_t i;
@@ -208,6 +301,8 @@ static const void *KWF_CALL find_plugin_service(void *owner, const char *id, uin
         return NULL;
     if (major == 1 && !strcmp(id, KWF_PATCH_QUERY_SERVICE))
         return &patch_query;
+    if (major == KWF_PATCH_TOOLS_VERSION && !strcmp(id, KWF_PATCH_TOOLS_SERVICE))
+        return &patch_tools;
     for (i = 0; i < service_count; ++i)
         if (published_services[i].major == major && !strcmp(published_services[i].id, id) &&
             (loaded_plugins[published_services[i].owner - 1].state || published_services[i].owner == plugin_owner_id(owner)))
